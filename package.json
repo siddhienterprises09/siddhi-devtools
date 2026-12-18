@@ -1,0 +1,16 @@
+
+{
+  "name": "siddhi-devtools",
+  "version": "0.2.0",
+  "description": "Developer package management tools by Siddhi Enterprises",
+  "main": "bin/siddhi.js",
+  "bin": {
+    "siddhi": "bin/siddhi.js"
+  },
+  "scripts": {
+    "start": "node bin/siddhi.js"
+  },
+  "keywords": ["siddhi", "developer-tools", "package-manager", "cli"],
+  "author": "Siddhi Enterprises",
+  "license": "MIT"
+}
