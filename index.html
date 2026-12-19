@@ -3,235 +3,324 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DevMate | Developer Problem Resolution</title>
 <style>
-:root{color-scheme:dark;--bg:#090e1a;--panel:#111a2b;--line:#26344c;--text:#edf3ff;--muted:#9aabc4;--blue:#5685ff;--green:#35d49a}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px Arial,sans-serif}
-header{padding:22px 6%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-.logo{font-size:25px;font-weight:800;color:#82a5ff}
-main{max-width:1050px;margin:42px auto;padding:0 20px}
-h1{font-size:32px;margin-bottom:8px}
-.sub{color:var(--muted);margin-bottom:28px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:20px}
-label{display:block;font-weight:bold;margin:16px 0 9px}
-select,textarea,input{width:100%;padding:13px;background:#0b1322;color:white;border:1px solid var(--line);border-radius:8px;font:inherit}
-textarea{min-height:190px;resize:vertical}
-button{border:0;border-radius:8px;padding:13px 22px;background:var(--blue);color:white;font-weight:bold;cursor:pointer}
+body{margin:0;background:#090e1a;color:#edf3ff;font:15px Arial}
+header{padding:22px 6%;border-bottom:1px solid #26344c;display:flex;justify-content:space-between}
+.logo{font-size:25px;font-weight:bold;color:#82a5ff}
+main{max-width:1050px;margin:35px auto;padding:0 18px}
+h1{font-size:30px}
+.sub,.muted{color:#9aabc4}
+.panel{background:#111a2b;border:1px solid #26344c;border-radius:13px;padding:22px;margin:20px 0}
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
+button{background:#5685ff;color:white;border:0;border-radius:7px;padding:12px 18px;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5;cursor:wait}
-.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
 .secondary{background:#263650}
+.tab.active{background:#5685ff}
+.tab{background:#263650}
+textarea,select,input[type=file]{width:100%;padding:13px;background:#0b1322;color:white;border:1px solid #34435e;border-radius:8px}
+textarea{min-height:170px;resize:vertical}
+label{display:block;margin:16px 0 9px;font-weight:bold}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
 .result{display:none}
-.status{color:var(--green);font-weight:bold}
-.result h2{font-size:23px}
-.item{padding:14px;background:#0b1322;border:1px solid var(--line);border-radius:9px;margin-top:12px}
-.item p{color:var(--muted);line-height:1.55}
-.command{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-code{color:#8db1ff;overflow-wrap:anywhere}
-.small{font-size:13px;color:var(--muted)}
-footer{text-align:center;color:var(--muted);padding:30px}
-#error{color:#ff8585;margin-top:14px}
-@media(max-width:600px){header{padding:18px}main{margin:25px auto}h1{font-size:26px}.panel{padding:16px}}
+.item{background:#0b1322;border:1px solid #26344c;border-radius:8px;padding:14px;margin:12px 0}
+.item p{color:#b4c3d9;line-height:1.5;overflow-wrap:anywhere}
+.good{color:#35d49a}
+.warning{color:#ffca72}
+.error{color:#ff8585;margin-top:12px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#9dbaff}
+footer{text-align:center;color:#9aabc4;padding:30px}
+@media(max-width:600px){main{margin:20px auto}.panel{padding:15px}h1{font-size:25px}}
 </style>
 </head>
 <body>
 <header>
-  <div class="logo">DevMate</div>
-  <div class="small">by Siddhi Enterprises</div>
+ <div class="logo">DevMate</div>
+ <div class="muted">by Siddhi Enterprises</div>
 </header>
 
 <main>
-  <h1>Developer Problem Resolution</h1>
-  <div class="sub">Understand build errors, dependency conflicts and development issues.</div>
+<h1>Developer Problem Resolution</h1>
+<p class="sub">Understand build errors, dependencies and project issues.</p>
 
-  <section class="panel">
-    <h3>Build & Error Doctor</h3>
-    <label for="environment">Development Environment</label>
-    <select id="environment">
-      <option>Auto Detect</option>
-      <option>Node.js / npm</option>
-      <option>React</option>
-      <option>Expo / React Native</option>
-      <option>Android / Gradle</option>
-      <option>GitHub Actions</option>
-      <option>Git</option>
-      <option>TypeScript</option>
-    </select>
+<div class="tabs">
+ <button class="tab active" id="doctorTab">Build & Error Doctor</button>
+ <button class="tab" id="scannerTab">Project Scanner</button>
+</div>
 
-    <label for="log">Paste your error log</label>
-    <textarea id="log" placeholder="Paste your complete error message or build log here..."></textarea>
+<section class="panel" id="doctor">
+<h3>Build & Error Doctor</h3>
+<label>Development Environment</label>
+<select id="environment">
+<option>Auto Detect</option>
+<option>Node.js / npm</option>
+<option>React</option>
+<option>Expo / React Native</option>
+<option>Android / Gradle</option>
+<option>GitHub Actions</option>
+<option>Git</option>
+<option>TypeScript</option>
+</select>
+<label>Paste your error log</label>
+<textarea id="log" placeholder="Paste your complete error log..."></textarea>
+<div class="actions">
+<button id="diagnose">Diagnose Error</button>
+<button class="secondary" id="uploadLog">Upload Log File</button>
+<button class="secondary" id="clearLog">Clear</button>
+<input type="file" id="logFile" accept=".txt,.log,.json,.yaml,.yml" hidden>
+</div>
+<div id="doctorError" class="error"></div>
+<div class="result" id="doctorResult">
+<h3 class="good">DIAGNOSIS COMPLETE</h3>
+<div class="item"><strong id="dTitle"></strong><p id="dCause"></p></div>
+<div class="item"><strong>Recommended Next Step</strong><p id="dNext"></p></div>
+<div class="item"><strong>Explanation</strong><p id="dExplanation"></p></div>
+<div class="item"><strong>Suggested Command</strong><pre id="dCommand"></pre><button class="secondary" id="copyCommand">Copy Command</button></div>
+<div class="item"><strong>Details</strong><p id="dDetails"></p></div>
+<div class="item"><strong>Relevant Error</strong><pre id="dRelevant"></pre></div>
+<p class="muted" id="dConfidence"></p>
+<p class="muted" id="dDisclaimer"></p>
+</div>
+</section>
 
-    <div class="actions">
-      <button id="diagnose">Diagnose Error</button>
-      <button class="secondary" id="upload">Upload Log File</button>
-      <button class="secondary" id="clear">Clear</button>
-      <input type="file" id="file" accept=".txt,.log,.json,.yaml,.yml" hidden>
-    </div>
-    <div id="error"></div>
-    <p class="small">Maximum log size: 100 KB. Your files are not modified or executed.</p>
-  </section>
+<section class="panel" id="scanner" hidden>
+<h3>Project ZIP Scanner</h3>
+<p class="muted">Upload a ZIP project. DevMate will inspect project configuration and report potential issues.</p>
+<label>Select project ZIP file (Maximum 5 MB)</label>
+<input type="file" id="projectFile" accept=".zip">
+<div class="actions">
+<button id="scanProject">Scan Project</button>
+<button class="secondary" id="clearProject">Clear</button>
+</div>
+<div id="scanError" class="error"></div>
 
-  <section class="panel result" id="result">
-    <div class="status">DIAGNOSIS COMPLETE</div>
-    <h2 id="title"></h2>
-    <div class="item"><strong>Likely Cause</strong><p id="cause"></p></div>
-    <div class="item"><strong>Recommended Next Step</strong><p id="next"></p></div>
-    <div class="item"><strong>Explanation</strong><p id="explanation"></p></div>
-    <div class="item">
-      <strong>Suggested Command</strong>
-      <div class="command">
-        <code id="command"></code>
-        <button class="secondary" id="copy">Copy</button>
-      </div>
-    </div>
-    <div class="item">
-      <strong>Diagnosis Details</strong>
-      <p id="details"></p>
-    </div>
-    <div class="item">
-      <strong>Relevant Error Message</strong>
-      <p id="relevant"></p>
-    </div>
-    <div class="item" id="multiple" hidden>
-      <strong>Other Detected Errors</strong>
-      <div id="matches"></div>
-    </div>
-    <p class="small" id="confidence"></p>
-    <p class="small" id="disclaimer"></p>
-  </section>
+<div class="result" id="scanResult">
+<h3 class="good">PROJECT SCAN COMPLETE</h3>
+<div class="item">
+<strong id="projectName"></strong>
+<p id="projectInfo"></p>
+</div>
+<div class="item">
+<strong>Project Health</strong>
+<p id="projectHealth"></p>
+</div>
+<div class="item">
+<strong>Dependencies</strong>
+<p id="projectDependencies"></p>
+</div>
+<div class="item">
+<strong>Scripts</strong>
+<p id="projectScripts"></p>
+</div>
+<div class="item">
+<strong>Lock Files</strong>
+<p id="projectLocks"></p>
+</div>
+<div class="item">
+<strong>Important Configuration Files</strong>
+<p id="projectFiles"></p>
+</div>
+<div class="item">
+<strong>Analysis Findings</strong>
+<div id="findings"></div>
+</div>
+<p class="muted" id="scanDisclaimer"></p>
+</div>
+</section>
 </main>
 
 <footer>
-  DevMate by Siddhi Enterprises<br>
-  Developer tools for smarter problem resolution.<br>
-  © 2026 Siddhi Enterprises. All rights reserved.
+DevMate by Siddhi Enterprises<br>
+Developer tools for smarter problem resolution.<br>
+© 2026 Siddhi Enterprises. All rights reserved.
 </footer>
 
 <script>
 const $ = id => document.getElementById(id);
-const log = $('log');
-const result = $('result');
-let currentCommand = '';
 
-$('diagnose').addEventListener('click', async () => {
-  const value = log.value.trim();
-  $('error').textContent = '';
-  result.style.display = 'none';
+function showTab(tab) {
+ const doctor = tab === 'doctor';
+ $('doctor').hidden = !doctor;
+ $('scanner').hidden = doctor;
+ $('doctorTab').classList.toggle('active',doctor);
+ $('scannerTab').classList.toggle('active',!doctor);
+}
+$('doctorTab').onclick = () => showTab('doctor');
+$('scannerTab').onclick = () => showTab('scanner');
 
-  if (!value) {
-    $('error').textContent = 'Please paste an error log first.';
-    return;
-  }
+$('diagnose').onclick = async () => {
+ const value = $('log').value.trim();
+ $('doctorError').textContent = '';
+ $('doctorResult').style.display = 'none';
 
-  if (new TextEncoder().encode(value).length > 100 * 1024) {
-    $('error').textContent = 'Log exceeds the 100 KB limit.';
-    return;
-  }
+ if (!value) {
+  $('doctorError').textContent = 'Please paste an error log.';
+  return;
+ }
 
-  const button = $('diagnose');
-  button.disabled = true;
-  button.textContent = 'Analyzing...';
+ const button = $('diagnose');
+ button.disabled = true;
+ button.textContent = 'Analyzing...';
 
-  try {
-    const response = await fetch('/api/diagnose', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({
-        log: value,
-        environment: $('environment').value
-      })
-    });
-
-    const data = await response.json();
-    if (!response.ok || !data.success) {
-      throw new Error(data.error || 'Diagnosis request failed.');
-    }
-
-    $('title').textContent = data.title || 'Diagnosis complete';
-    $('cause').textContent = data.cause || 'Not available';
-    $('next').textContent = data.nextStep || 'Review the error log.';
-    $('explanation').textContent = data.explanation || '';
-    currentCommand = data.suggestedCommand || '';
-    $('command').textContent = currentCommand || 'No command suggested';
-
-    const d = data.details || {};
-    const packages = (d.packages || []).map(p => p.name + '@' + p.version).join(', ');
-    $('details').textContent =
-      'Environment: ' + (data.environment || 'Auto Detect') +
-      ' | Package: ' + (packages || d.package || 'Not detected') +
-      ' | File: ' + (d.file || 'Not detected') +
-      ' | Line: ' + (d.line || 'Not detected') +
-      ' | Column: ' + (d.column || 'Not detected');
-
-    $('relevant').textContent = data.relevantError || d.relevantError || d.errorLine || 'Not available';
-    $('confidence').textContent = 'Match confidence: ' + (data.confidence || 'Not available');
-    $('disclaimer').textContent = data.disclaimer || 'Rule-based suggestion only. Not guaranteed.';
-
-    const matches = (data.detectedErrors || []).slice(1);
-    $('multiple').hidden = matches.length === 0;
-    $('matches').replaceChildren();
-
-    matches.forEach(match => {
-      const div = document.createElement('div');
-      div.className = 'item';
-      const heading = document.createElement('strong');
-      heading.textContent = match.title;
-      const paragraph = document.createElement('p');
-      paragraph.textContent = match.cause;
-      div.append(heading, paragraph);
-      $('matches').appendChild(div);
-    });
-
-    result.style.display = 'block';
-    result.scrollIntoView({behavior:'smooth'});
-  } catch (err) {
-    $('error').textContent = 'Unable to diagnose: ' + err.message;
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Diagnose Error';
-  }
-});
-
-$('copy').addEventListener('click', async () => {
-  if (!currentCommand) return;
-  try {
-    await navigator.clipboard.writeText(currentCommand);
-    $('copy').textContent = 'Copied!';
-    setTimeout(() => $('copy').textContent = 'Copy', 1500);
-  } catch {
-    $('copy').textContent = 'Copy unavailable';
-  }
-});
-
-$('upload').addEventListener('click', () => $('file').click());
-
-$('file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  if (file.size > 100 * 1024) {
-    $('error').textContent = 'File exceeds the 100 KB limit.';
-    return;
-  }
-  log.value = await file.text();
-  $('error').textContent = 'File loaded. Click Diagnose Error.';
-});
-
-$('clear').addEventListener('click', () => {
-  log.value = '';
-  $('file').value = '';
-  $('error').textContent = '';
-  result.style.display = 'none';
-});
-
-fetch('/api/health')
-  .then(r => r.json())
-  .then(data => {
-    if (data.status !== 'ok') throw new Error('Service unavailable');
-  })
-  .catch(() => {
-    $('error').textContent = 'Unable to confirm server connection. Please refresh.';
+ try {
+  const response = await fetch('/api/diagnose',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({log:value,environment:$('environment').value})
   });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Diagnosis failed.');
+
+  const d = data.details || {};
+  $('dTitle').textContent = data.title || '';
+  $('dCause').textContent = data.cause || '';
+  $('dNext').textContent = data.nextStep || '';
+  $('dExplanation').textContent = data.explanation || '';
+  $('dCommand').textContent = data.suggestedCommand || '';
+  $('dDetails').textContent =
+   'Environment: '+(data.environment || '')+
+   ' | Packages: '+((d.packages || []).map(p=>p.name+'@'+p.version).join(', ') || 'Not detected')+
+   ' | File: '+(d.file || 'Not detected')+
+   ' | Line: '+(d.line || 'Not detected')+
+   ' | Column: '+(d.column || 'Not detected');
+  $('dRelevant').textContent = data.relevantError || d.errorLine || '';
+  $('dConfidence').textContent = 'Match confidence: '+(data.confidence || 'Not available');
+  $('dDisclaimer').textContent = data.disclaimer || '';
+  $('doctorResult').style.display = 'block';
+  $('doctorResult').scrollIntoView({behavior:'smooth'});
+ } catch(error) {
+  $('doctorError').textContent = error.message;
+ } finally {
+  button.disabled = false;
+  button.textContent = 'Diagnose Error';
+ }
+};
+
+$('uploadLog').onclick = () => $('logFile').click();
+$('logFile').onchange = async e => {
+ const file = e.target.files[0];
+ if (!file) return;
+ if (file.size > 100*1024) {
+  $('doctorError').textContent = 'File exceeds 100 KB.';
+  return;
+ }
+ $('log').value = await file.text();
+ $('doctorError').textContent = 'File loaded. Click Diagnose Error.';
+};
+$('clearLog').onclick = () => {
+ $('log').value='';
+ $('logFile').value='';
+ $('doctorError').textContent='';
+ $('doctorResult').style.display='none';
+};
+$('copyCommand').onclick = async () => {
+ try {
+  await navigator.clipboard.writeText($('dCommand').textContent);
+  $('copyCommand').textContent='Copied!';
+  setTimeout(()=>$('copyCommand').textContent='Copy Command',1500);
+ } catch {
+  $('copyCommand').textContent='Copy unavailable';
+ }
+};
+
+$('scanProject').onclick = async () => {
+ const file = $('projectFile').files[0];
+ $('scanError').textContent='';
+ $('scanResult').style.display='none';
+
+ if (!file) {
+  $('scanError').textContent='Please select a ZIP project.';
+  return;
+ }
+ if (file.size > 5*1024*1024) {
+  $('scanError').textContent='ZIP must be 5 MB or smaller.';
+  return;
+ }
+ if (!file.name.toLowerCase().endsWith('.zip')) {
+  $('scanError').textContent='Please select a ZIP file.';
+  return;
+ }
+
+ const button=$('scanProject');
+ button.disabled=true;
+ button.textContent='Scanning...';
+
+ try {
+  const buffer = await file.arrayBuffer();
+  let binary='';
+  const bytes=new Uint8Array(buffer);
+  const chunk=32768;
+
+  for(let i=0;i<bytes.length;i+=chunk) {
+   binary+=String.fromCharCode(...bytes.subarray(i,i+chunk));
+  }
+  const base64=btoa(binary);
+
+  const response=await fetch('/api/scan',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({zip:base64,filename:file.name})
+  });
+
+  const data=await response.json();
+  if(!response.ok || !data.success) throw new Error(data.error || 'Project scan failed.');
+
+  const p=data.project || {};
+  $('projectName').textContent=p.name || 'Unknown project';
+  $('projectInfo').textContent=
+   'Version: '+(p.version || 'Not specified')+
+   ' | Framework: '+(p.framework || 'Unknown')+
+   ' | Files: '+(p.totalFiles ?? 0)+
+   ' | Dependencies: '+(p.totalDependencies ?? 0);
+
+  $('projectHealth').textContent=data.health || 'Analysis complete';
+  $('projectDependencies').textContent=(p.dependencies || []).join(', ') || 'None found';
+  $('projectScripts').textContent=(p.scripts || []).join(', ') || 'None found';
+  $('projectLocks').textContent=(p.lockFiles || []).join(', ') || 'None found';
+  $('projectFiles').textContent=(p.importantFiles || []).join(', ') || 'None found';
+
+  const findings=$('findings');
+  findings.replaceChildren();
+
+  if(!(data.findings || []).length) {
+   const item=document.createElement('p');
+   item.textContent='No basic configuration issues detected.';
+   findings.appendChild(item);
+  } else {
+   data.findings.forEach(f=>{
+    const item=document.createElement('div');
+    item.className='item';
+    const title=document.createElement('strong');
+    title.textContent=(f.severity || 'info').toUpperCase()+': '+f.title;
+    const description=document.createElement('p');
+    description.textContent=f.description;
+    item.append(title,description);
+    findings.appendChild(item);
+   });
+  }
+
+  $('scanDisclaimer').textContent=data.disclaimer || '';
+  $('scanResult').style.display='block';
+  $('scanResult').scrollIntoView({behavior:'smooth'});
+ } catch(error) {
+  $('scanError').textContent=error.message;
+ } finally {
+  button.disabled=false;
+  button.textContent='Scan Project';
+ }
+};
+
+$('clearProject').onclick=()=>{
+ $('projectFile').value='';
+ $('scanError').textContent='';
+ $('scanResult').style.display='none';
+};
+
+fetch('/api/health').catch(()=>{
+ $('doctorError').textContent='Unable to connect to DevMate server.';
+});
 </script>
 </body>
 </html>

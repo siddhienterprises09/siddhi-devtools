@@ -1,6 +1,6 @@
 {
   "name": "siddhi-devtools",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "DevMate - Developer Problem Resolution Platform by Siddhi Enterprises",
   "main": "bin/siddhi.js",
   "bin": {
@@ -23,5 +23,8 @@
   "license": "MIT",
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1"
   }
 }
