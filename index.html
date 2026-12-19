@@ -6,364 +6,343 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DevMate — Developer Problem Resolution</title>
 <style>
-:root{--bg:#080d18;--panel:#111a2b;--panel2:#172238;--text:#edf3ff;--muted:#9baac4;--blue:#438cff;--green:#35c98b;--red:#ff647c;--border:#263650}
+:root{--bg:#090e1b;--panel:#111a2c;--panel2:#172238;--line:#263550;--text:#edf3ff;--muted:#9aabc5;--blue:#6595ff;--green:#39d6a0;--red:#ff727d;--yellow:#ffc66d}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
-header{padding:22px 5%;background:#101a2c;border-bottom:1px solid var(--border)}
-header h1{margin:0;font-size:25px}header p{color:var(--muted);margin:7px 0 0}
-main{max-width:1100px;margin:28px auto;padding:0 18px}
-.tabs{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:20px}
-button,.tab{border:0;border-radius:8px;padding:11px 16px;background:var(--panel2);color:var(--text);cursor:pointer;font-weight:600}
-button.primary,.tab.active{background:var(--blue);color:white}
-button.green{background:#167c58}button.danger{background:#9d3044}
+body{margin:0;background:var(--bg);color:var(--text);font:15px Arial,sans-serif}
+header{padding:20px 5%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.brand{font-size:23px;font-weight:800}.brand span{color:var(--blue)}
+.sub{color:var(--muted);font-size:12px;margin-top:5px}
+.status{font-size:12px;color:var(--yellow)}
+nav{display:flex;gap:8px;padding:18px 5%;flex-wrap:wrap}
+button{cursor:pointer;border:0;border-radius:8px;padding:11px 16px;background:var(--blue);color:white;font-weight:700}
 button:disabled{opacity:.45;cursor:not-allowed}
-.panel{background:var(--panel);border:1px solid var(--border);padding:22px;border-radius:13px;margin-bottom:18px}
-h2{font-size:20px;margin:0 0 16px}h3{font-size:16px;margin:20px 0 9px}
-label{display:block;color:var(--muted);font-size:13px;margin:14px 0 7px}
-input,select,textarea{width:100%;padding:12px;background:#091323;color:var(--text);border:1px solid var(--border);border-radius:8px;font:inherit}
-textarea{min-height:150px;resize:vertical}
-input[type=file]{padding:10px}
-.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
-.result{white-space:pre-wrap;overflow-wrap:anywhere;background:#091323;border:1px solid var(--border);padding:15px;border-radius:9px;margin-top:15px;line-height:1.55}
-.muted{color:var(--muted)}.success{color:var(--green)}.error{color:var(--red)}
+.tab{background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+.tab.active{background:#244477;color:white;border-color:var(--blue)}
+main{max-width:1100px;margin:auto;padding:5px 5% 50px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:22px;margin-bottom:18px}
+h1{font-size:25px;margin:0 0 8px}h2{font-size:18px;margin:0 0 14px}
+p{color:var(--muted);line-height:1.55}
+textarea,input,select{width:100%;padding:13px;background:#080f1d;border:1px solid var(--line);border-radius:8px;color:var(--text);margin:8px 0 13px;font:14px Arial}
+textarea{min-height:180px;resize:vertical}
+label{font-size:13px;color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.result{margin-top:18px}
 .hidden{display:none!important}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.status{padding:10px 13px;border-radius:8px;background:#091323;margin-top:12px;color:var(--muted)}
-.small{font-size:12px;color:var(--muted);line-height:1.5}
-footer{text-align:center;color:var(--muted);padding:30px;font-size:12px}
-@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:0 12px}.panel{padding:16px}}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
+.pill{display:inline-block;border-radius:20px;padding:5px 9px;font-size:11px;font-weight:bold;background:#293b5c;color:#c9dcff}
+.low{color:var(--green)}.medium{color:var(--yellow)}.high{color:var(--red)}
+.muted{color:var(--muted)}.good{color:var(--green)}.bad{color:var(--red)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080f1d;padding:13px;border-radius:8px;color:#d9e6ff;font-size:12px}
+.score{font-size:38px;font-weight:800;color:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.metric{background:var(--panel2);padding:16px;border-radius:10px}
+.metric strong{display:block;font-size:23px;margin-top:7px}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:25px;border-top:1px solid var(--line)}
+small{color:var(--muted)}
 </style>
 </head>
 <body>
 <header>
-  <h1>DevMate <span style="color:#438cff">by Siddhi Enterprises</span></h1>
-  <p>Developer Problem Resolution Platform</p>
+ <div>
+  <div class="brand">Dev<span>Mate</span></div>
+  <div class="sub">Developer Problem Resolution Platform · Siddhi Enterprises</div>
+ </div>
+ <div id="serverStatus" class="status">Checking server...</div>
 </header>
 
+<nav>
+ <button class="tab active" data-tab="doctor">Build & Error Doctor</button>
+ <button class="tab" data-tab="scanner">Project Scanner</button>
+ <button class="tab" data-tab="agent">Local Agent</button>
+</nav>
+
 <main>
-  <div class="tabs">
-    <button class="tab active" data-tab="doctor">Build &amp; Error Doctor</button>
-    <button class="tab" data-tab="scanner">Project Scanner</button>
-    <button class="tab" data-tab="agent">Local Agent</button>
+<section id="doctor">
+ <div class="panel">
+  <h1>Build & Error Doctor</h1>
+  <p>Paste your build, dependency or runtime error. DevMate will analyze the log and suggest possible next steps.</p>
+  <label for="environment">Environment</label>
+  <select id="environment">
+   <option>Auto Detect</option><option>Node.js / npm</option>
+   <option>React</option><option>Expo / React Native</option>
+   <option>Android Gradle</option><option>TypeScript</option>
+   <option>GitHub Actions</option>
+  </select>
+  <label for="errorLog">Error log</label>
+  <textarea id="errorLog" placeholder="Paste your complete error log here..."></textarea>
+  <div class="row">
+   <button id="diagnoseBtn" onclick="diagnose()">Analyze Error</button>
+   <button class="tab" onclick="document.getElementById('errorLog').value=''">Clear</button>
   </div>
+  <div id="doctorResult" class="result"></div>
+ </div>
+</section>
 
-  <section id="doctor" class="panel">
-    <h2>Build &amp; Error Doctor</h2>
-    <p class="muted">Paste an error log to identify likely causes and recommended next steps.</p>
+<section id="scanner" class="hidden">
+ <div class="panel">
+  <h1>Project Scanner</h1>
+  <p>Upload a ZIP of your project. DevMate statically inspects supported project files. It does not run your code.</p>
+  <label for="zipFile">Project ZIP (maximum 5MB)</label>
+  <input type="file" id="zipFile" accept=".zip,application/zip">
+  <button id="scanBtn" onclick="scanProject()">Scan Project</button>
+  <div id="scanResult" class="result"></div>
+ </div>
+</section>
 
-    <label for="environment">Development environment</label>
-    <select id="environment">
-      <option>Auto Detect</option>
-      <option>Node.js / npm</option>
-      <option>React</option>
-      <option>Expo / React Native</option>
-      <option>Android Gradle</option>
-      <option>GitHub Actions</option>
-      <option>TypeScript</option>
-    </select>
-
-    <label for="errorLog">Error message or build log</label>
-    <textarea id="errorLog" placeholder="Paste your complete error log here..."></textarea>
-
-    <label for="logFile">Or upload a text log</label>
-    <input id="logFile" type="file" accept=".txt,.log,.json,.yml,.yaml">
-
-    <div class="actions">
-      <button class="primary" id="diagnoseBtn">Diagnose Error</button>
-      <button id="clearDoctor">Clear</button>
-    </div>
-    <div id="doctorResult" class="result hidden"></div>
-  </section>
-
-  <section id="scanner" class="panel hidden">
-    <h2>Project Scanner</h2>
-    <p class="muted">Upload a ZIP of your project for static configuration and dependency analysis.</p>
-    <label for="projectZip">Project ZIP (maximum 5 MB)</label>
-    <input id="projectZip" type="file" accept=".zip">
-    <div class="actions">
-      <button class="primary" id="scanBtn">Scan Project</button>
-    </div>
-    <div id="scanResult" class="result hidden"></div>
-    <p class="small">Static analysis only. DevMate does not execute project code or install dependencies.</p>
-  </section>
-
-  <section id="agent" class="panel hidden">
-    <h2>DevMate Local Agent</h2>
-    <p class="muted">Connect your local computer to preview an approved package.json change.</p>
-
-    <label for="agentUrl">Local Agent URL</label>
-    <input id="agentUrl" value="http://127.0.0.1:4177">
-
-    <label for="agentToken">Access token</label>
-    <input id="agentToken" type="password" autocomplete="off" placeholder="Paste token from CMD">
-
-    <label for="projectPath">Project folder path on your computer</label>
-    <input id="projectPath" placeholder="Example: C:\Users\PC\my-project">
-
-    <div class="actions">
-      <button class="primary" id="connectAgent">Connect Agent</button>
-      <button id="previewFix" disabled>Preview Fix</button>
-    </div>
-
-    <div id="agentStatus" class="status">Not connected</div>
-    <div id="previewResult" class="result hidden"></div>
-
-    <div class="actions">
-      <button class="green" id="approveFix" disabled>Approve &amp; Apply Fix</button>
-      <button class="danger" id="rollbackFix" disabled>Rollback Fix</button>
-    </div>
-    <p class="small">
-      Approval applies only the displayed test-script change to package.json.
-      No project commands are executed. Keep your token private.
-      Browser local-network permission may be required.
-    </p>
-  </section>
+<section id="agent" class="hidden">
+ <div class="panel">
+  <h1>DevMate Local Agent</h1>
+  <p>Connect to the agent running on your own computer. The agent is separate from the hosted dashboard.</p>
+  <label>Agent URL</label>
+  <input id="agentUrl" value="http://127.0.0.1:4177">
+  <label>Agent access token</label>
+  <input id="agentToken" type="password" placeholder="Paste your local agent token">
+  <button onclick="connectAgent()">Connect Agent</button>
+  <div id="agentResult" class="result"></div>
+  <p><small>Keep your token private. Do not paste it into GitHub or share it publicly.</small></p>
+ </div>
+</section>
 </main>
 
-<footer>DevMate v1.7.2 · Siddhi Enterprises · Static diagnosis and user-approved local changes</footer>
+<footer>DevMate v1.8.1 · Static diagnosis and recommendations · © Siddhi Enterprises</footer>
 
 <script>
 const $ = id => document.getElementById(id);
 
-let agentConnected = false;
-let currentPreviewId = null;
-let currentRollbackId = null;
+document.querySelectorAll('.tab[data-tab]').forEach(button => {
+ button.addEventListener('click', () => {
+  document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+  $(button.dataset.tab).classList.remove('hidden');
+  document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
+  button.classList.add('active');
+ });
+});
 
-function showResult(id, content, isError=false) {
-  const el = $(id);
-  el.classList.remove('hidden');
-  el.classList.toggle('error', isError);
-  el.textContent = content;
+async function api(url, options={}) {
+ const response = await fetch(url, options);
+ const data = await response.json().catch(() => ({}));
+ if (!response.ok) throw new Error(data.error || 'Request failed: ' + response.status);
+ return data;
 }
 
-function pretty(data) {
-  return typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+async function checkServer() {
+ try {
+  const data = await api('/api/health');
+  $('serverStatus').innerHTML = '<span class="good">● Online</span> · API v' + escapeHtml(data.version || 'unknown');
+ } catch(e) {
+  $('serverStatus').innerHTML = '<span class="bad">● Server unavailable</span>';
+ }
 }
+checkServer();
 
-document.querySelectorAll('.tab').forEach(button => {
-  button.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    button.classList.add('active');
-    ['doctor','scanner','agent'].forEach(id => $(id).classList.toggle('hidden', id !== button.dataset.tab));
+async function diagnose() {
+ const log = $('errorLog').value.trim();
+ if (!log) return alert('Please paste an error log first.');
+
+ const btn = $('diagnoseBtn');
+ btn.disabled = true;
+ btn.textContent = 'Analyzing...';
+ $('doctorResult').innerHTML = '<p>Analyzing diagnostic log...</p>';
+
+ try {
+  const data = await api('/api/diagnose', {
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({log,environment:$('environment').value})
   });
-});
-
-$('logFile').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  $('errorLog').value = await file.text();
-});
-
-$('clearDoctor').addEventListener('click', () => {
-  $('errorLog').value = '';
-  $('logFile').value = '';
-  $('doctorResult').classList.add('hidden');
-});
-
-$('diagnoseBtn').addEventListener('click', async () => {
-  const log = $('errorLog').value.trim();
-  if (!log) return alert('Paste an error log first.');
-
-  const button = $('diagnoseBtn');
-  button.disabled = true;
-  button.textContent = 'Diagnosing...';
-
-  try {
-    const response = await fetch('/api/diagnose', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({
-        environment: $('environment').value,
-        log
-      })
-    });
-
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Diagnosis request failed.');
-
-    showResult('doctorResult', pretty(data));
-  } catch (error) {
-    showResult('doctorResult', 'ERROR: ' + error.message, true);
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Diagnose Error';
-  }
-});
-
-$('scanBtn').addEventListener('click', async () => {
-  const file = $('projectZip').files[0];
-  if (!file) return alert('Select a project ZIP file.');
-  if (file.size > 5 * 1024 * 1024) return alert('ZIP must be 5 MB or smaller.');
-
-  const button = $('scanBtn');
-  button.disabled = true;
-  button.textContent = 'Scanning...';
-
-  try {
-    const base64 = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(',')[1]);
-      reader.onerror = () => reject(new Error('Could not read ZIP file.'));
-      reader.readAsDataURL(file);
-    });
-
-    const response = await fetch('/api/scan', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({zip:base64, filename:file.name})
-    });
-
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Project scan failed.');
-    showResult('scanResult', pretty(data));
-  } catch (error) {
-    showResult('scanResult', 'ERROR: ' + error.message, true);
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Scan Project';
-  }
-});
-
-function agentHeaders() {
-  return {
-    'Content-Type':'application/json',
-    'Authorization':'Bearer ' + $('agentToken').value.trim()
-  };
+  renderDiagnosis(data);
+ } catch(e) {
+  $('doctorResult').innerHTML = '<div class="card bad">' + escapeHtml(e.message) + '</div>';
+ } finally {
+  btn.disabled = false;
+  btn.textContent = 'Analyze Error';
+ }
 }
 
-function agentBase() {
-  return $('agentUrl').value.trim().replace(/\/+$/, '');
+function renderDiagnosis(data) {
+ const matches = data.matches || [];
+ const recs = data.fixRecommendations || data.recommendations || [];
+ const details = data.details || {};
+
+ let html = `
+ <div class="card">
+  <span class="pill">DIAGNOSIS</span>
+  <h2 style="margin-top:12px">${escapeHtml(data.title || 'Analysis complete')}</h2>
+  <p>${escapeHtml(data.cause || '')}</p>
+  <div class="grid">
+   <div class="metric"><small>Confidence</small><strong>${escapeHtml(data.confidence || 'Unknown')}</strong></div>
+   <div class="metric"><small>Risk level</small><strong class="${riskClass(data.risk)}">${escapeHtml(data.risk || 'Unknown')}</strong></div>
+   <div class="metric"><small>Detected matches</small><strong>${matches.length}</strong></div>
+  </div>
+  <h3>Recommended next step</h3>
+  <p>${escapeHtml(data.nextStep || 'Review the supplied log.')}</p>
+  ${data.suggestedCommand ? '<h3>Suggested inspection command</h3><pre>' + escapeHtml(data.suggestedCommand) + '</pre>' : ''}
+  <small>A suggested command is for your review. DevMate does not execute it.</small>
+ </div>`;
+
+ if (data.file || data.line) {
+  html += `<div class="card"><h2>Affected location</h2>
+   <p>File: ${escapeHtml(data.file || 'Not identified')}</p>
+   <p>Line: ${escapeHtml(data.line || 'Not identified')} · Column: ${escapeHtml(data.column || 'Not identified')}</p>
+  </div>`;
+ }
+
+ html += '<h2>Fix Recommendations (' + recs.length + ')</h2>';
+
+ if (!recs.length) {
+  html += '<div class="card"><p>No structured recommendation is available for this error pattern yet. Review the full log and affected project files.</p></div>';
+ }
+
+ recs.forEach(rec => {
+  html += `<div class="card">
+   <span class="pill">RECOMMENDATION</span>
+   <h2 style="margin-top:12px">${escapeHtml(rec.title || 'Suggested review')}</h2>
+   <p>${escapeHtml(rec.description || rec.recommendation || '')}</p>
+   <p><b>Risk:</b> <span class="${riskClass(rec.risk)}">${escapeHtml(rec.risk || 'Unknown')}</span></p>
+   <p><b>Affected file:</b> ${escapeHtml(rec.affectedFile || 'Not identified')}</p>
+   <p><b>Affected line:</b> ${escapeHtml(rec.affectedLine || 'Not identified')}</p>
+   <p><b>Approval required:</b> ${rec.requiresApproval ? 'Yes' : 'No'}</p>
+   <h3>Before</h3><pre>${escapeHtml(rec.before || 'Not available')}</pre>
+   <h3>After / suggested direction</h3><pre>${escapeHtml(rec.after || 'Not available')}</pre>
+   <h3>Suggested steps</h3>
+   <ol>${(rec.steps || []).map(s => '<li>' + escapeHtml(s) + '</li>').join('')}</ol>
+   <small>Recommendation only. No project file has been changed or verified.</small>
+  </div>`;
+ });
+
+ if (details.relevantLines && details.relevantLines.length) {
+  html += '<div class="card"><h2>Relevant log lines</h2><pre>' +
+   escapeHtml(details.relevantLines.join('\n')) + '</pre></div>';
+ }
+
+ html += '<p><small>' + escapeHtml(data.disclaimer || 'Review recommendations before making changes.') + '</small></p>';
+ $('doctorResult').innerHTML = html;
 }
 
-async function agentRequest(endpoint, body) {
-  const response = await fetch(agentBase() + endpoint, {
-    method: 'POST',
-    headers: agentHeaders(),
-    body: JSON.stringify(body)
+function riskClass(risk) {
+ const value = String(risk || '').toLowerCase();
+ if (value === 'low') return 'low';
+ if (value === 'medium') return 'medium';
+ if (value === 'high') return 'high';
+ return '';
+}
+
+async function scanProject() {
+ const file = $('zipFile').files[0];
+ if (!file) return alert('Please select a ZIP file.');
+ if (file.size > 5 * 1024 * 1024) return alert('ZIP must be 5MB or smaller.');
+
+ const btn = $('scanBtn');
+ btn.disabled = true;
+ btn.textContent = 'Scanning...';
+ $('scanResult').innerHTML = '<p>Inspecting project files...</p>';
+
+ try {
+  const base64 = await fileToBase64(file);
+  const data = await api('/api/scan', {
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({zip:base64,filename:file.name})
   });
-
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Agent request failed.');
-  return data;
+  renderScan(data);
+ } catch(e) {
+  $('scanResult').innerHTML = '<div class="card bad">' + escapeHtml(e.message) + '</div>';
+ } finally {
+  btn.disabled = false;
+  btn.textContent = 'Scan Project';
+ }
 }
 
-$('connectAgent').addEventListener('click', async () => {
-  const token = $('agentToken').value.trim();
-  if (!token) return alert('Paste your Local Agent token.');
+function fileToBase64(file) {
+ return new Promise((resolve,reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(',')[1]);
+  reader.onerror = () => reject(new Error('Unable to read ZIP file.'));
+  reader.readAsDataURL(file);
+ });
+}
 
-  $('agentStatus').textContent = 'Connecting...';
-  $('connectAgent').disabled = true;
+function renderScan(data) {
+ const project = data.project || {};
+ const diagnosis = data.diagnosis || {};
+ const findings = diagnosis.findings || [];
+ const recs = data.fixRecommendations || diagnosis.fixRecommendations || diagnosis.recommendations || [];
 
-  try {
-    const response = await fetch(agentBase() + '/api/health', {
-      headers: {'Authorization':'Bearer ' + token}
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Connection failed.');
+ let html = `<div class="card">
+  <span class="pill">PROJECT REPORT</span>
+  <h2 style="margin-top:12px">${escapeHtml(project.name || 'Unknown Project')}</h2>
+  <div class="grid">
+   <div class="metric"><small>Health score</small><div class="score">${escapeHtml(diagnosis.score ?? '—')}</div></div>
+   <div class="metric"><small>Status</small><strong>${escapeHtml(diagnosis.status || 'Unknown')}</strong></div>
+   <div class="metric"><small>Framework</small><strong>${escapeHtml(project.framework || 'Unknown')}</strong></div>
+   <div class="metric"><small>Files / Dependencies</small><strong>${escapeHtml(project.fileCount ?? 0)} / ${escapeHtml(project.dependencyCount ?? 0)}</strong></div>
+  </div>
+  <p>Version: ${escapeHtml(project.version || 'Unknown')} · Package manager: ${escapeHtml(project.packageManager || 'Unknown')}</p>
+ </div>
+ <h2>Findings (${findings.length})</h2>`;
 
-    agentConnected = true;
-    $('agentStatus').textContent = 'Connected: ' + data.service + ' v' + data.version;
-    $('agentStatus').className = 'status success';
-    $('previewFix').disabled = false;
-  } catch (error) {
-    agentConnected = false;
-    $('agentStatus').textContent = 'Connection failed: ' + error.message;
-    $('agentStatus').className = 'status error';
-    $('previewFix').disabled = true;
-  } finally {
-    $('connectAgent').disabled = false;
-  }
-});
+ if (!findings.length) html += '<div class="card good">No supported findings detected by the static scanner.</div>';
 
-$('previewFix').addEventListener('click', async () => {
-  if (!agentConnected) return alert('Connect to Local Agent first.');
+ findings.forEach(f => {
+  html += `<div class="card">
+   <span class="pill">${escapeHtml(f.severity || 'info')}</span>
+   <h2 style="margin-top:10px">${escapeHtml(f.title || f.id)}</h2>
+   <p>${escapeHtml(f.description || '')}</p>
+   <small>File: ${escapeHtml(f.file || 'Not identified')}</small>
+  </div>`;
+ });
 
-  const projectPath = $('projectPath').value.trim();
-  if (!projectPath) return alert('Enter your local project folder path.');
+ html += '<h2>Recommended actions (' + recs.length + ')</h2>';
+ recs.forEach(r => {
+  html += `<div class="card">
+   <h2>${escapeHtml(r.title || 'Recommendation')}</h2>
+   <p>${escapeHtml(r.description || r.recommendation || '')}</p>
+   <p>Risk: <span class="${riskClass(r.risk)}">${escapeHtml(r.risk || 'Unknown')}</span></p>
+   <p>Affected file: ${escapeHtml(r.affectedFile || 'Not identified')}</p>
+   <p>Before: ${escapeHtml(r.before || 'Not available')}</p>
+   <p>After: ${escapeHtml(r.after || 'Not available')}</p>
+   <small>Manual review and approval required.</small>
+  </div>`;
+ });
 
-  $('previewFix').disabled = true;
-  $('agentStatus').textContent = 'Creating preview...';
+ html += '<p><small>' + escapeHtml(data.disclaimer || diagnosis.disclaimer || '') + '</small></p>';
+ $('scanResult').innerHTML = html;
+}
 
-  try {
-    const data = await agentRequest('/api/preview', {projectPath});
-    currentPreviewId = data.previewId;
-    currentRollbackId = null;
+async function connectAgent() {
+ const url = $('agentUrl').value.trim().replace(/\/+$/,'');
+ const token = $('agentToken').value.trim();
+ if (!url || !token) return alert('Enter the agent URL and token.');
 
-    $('rollbackFix').disabled = true;
-    $('approveFix').disabled = false;
+ $('agentResult').innerHTML = '<p>Connecting...</p>';
 
-    showResult('previewResult',
-      'PREVIEW READY\n\n' +
-      pretty(data.changes) +
-      '\n\n' + data.message +
-      '\n\nPreview expires in ' + data.expiresInSeconds + ' seconds.'
-    );
+ try {
+  const response = await fetch(url + '/api/health', {
+   headers:{'Authorization':'Bearer ' + token}
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Agent connection failed.');
 
-    $('agentStatus').textContent = 'Preview ready. No files changed.';
-    $('agentStatus').className = 'status success';
-  } catch (error) {
-    currentPreviewId = null;
-    $('approveFix').disabled = true;
-    $('agentStatus').textContent = 'Preview failed: ' + error.message;
-    $('agentStatus').className = 'status error';
-  } finally {
-    $('previewFix').disabled = false;
-  }
-});
+  $('agentResult').innerHTML = `<div class="card good">
+   <h2>Local Agent Connected</h2>
+   <p>Service: ${escapeHtml(data.service || 'DevMate Local Agent')}</p>
+   <p>Version: ${escapeHtml(data.version || 'Unknown')}</p>
+   <p>Status: ${escapeHtml(data.status || 'Connected')}</p>
+  </div>`;
+ } catch(e) {
+  $('agentResult').innerHTML = `<div class="card bad">
+   <h2>Connection failed</h2><p>${escapeHtml(e.message)}</p>
+   <p>Check that the local agent is running, the token is current and browser local-network access is allowed.</p>
+  </div>`;
+ }
+}
 
-$('approveFix').addEventListener('click', async () => {
-  if (!currentPreviewId) return alert('Create a preview first.');
-
-  const confirmed = confirm(
-    'Approve this change?\n\nDevMate will add "test": "node --test" to package.json.'
-  );
-  if (!confirmed) return;
-
-  $('approveFix').disabled = true;
-
-  try {
-    const data = await agentRequest('/api/approve', {
-      previewId: currentPreviewId,
-      approved: true
-    });
-
-    currentPreviewId = null;
-    currentRollbackId = data.rollbackId;
-    $('rollbackFix').disabled = false;
-
-    showResult('previewResult', pretty(data));
-    $('agentStatus').textContent = 'Fix applied and JSON verified.';
-    $('agentStatus').className = 'status success';
-  } catch (error) {
-    $('agentStatus').textContent = 'Apply failed: ' + error.message;
-    $('agentStatus').className = 'status error';
-    $('approveFix').disabled = false;
-  }
-});
-
-$('rollbackFix').addEventListener('click', async () => {
-  if (!currentRollbackId) return alert('No available rollback.');
-
-  if (!confirm('Restore the original package.json?')) return;
-
-  $('rollbackFix').disabled = true;
-
-  try {
-    const data = await agentRequest('/api/rollback', {
-      rollbackId: currentRollbackId,
-      approved: true
-    });
-
-    currentRollbackId = null;
-    showResult('previewResult', pretty(data));
-    $('agentStatus').textContent = 'Original package.json restored.';
-    $('agentStatus').className = 'status success';
-  } catch (error) {
-    $('agentStatus').textContent = 'Rollback failed: ' + error.message;
-    $('agentStatus').className = 'status error';
-    $('rollbackFix').disabled = false;
-  }
-});
+function escapeHtml(value) {
+ return String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+ }[char]));
+}
 </script>
 </body>
 </html>
