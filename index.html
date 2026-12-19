@@ -3,323 +3,366 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DevMate | Developer Problem Resolution</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DevMate — Developer Problem Resolution</title>
 <style>
+:root{--bg:#080d18;--panel:#111a2b;--panel2:#172238;--text:#edf3ff;--muted:#9baac4;--blue:#438cff;--green:#35c98b;--red:#ff647c;--border:#263650}
 *{box-sizing:border-box}
-body{margin:0;background:#090e1a;color:#edf3ff;font:15px Arial}
-header{padding:22px 6%;border-bottom:1px solid #26344c;display:flex;justify-content:space-between}
-.logo{font-size:25px;font-weight:bold;color:#82a5ff}
-main{max-width:1050px;margin:35px auto;padding:0 18px}
-h1{font-size:30px}
-.sub,.muted{color:#9aabc4}
-.panel{background:#111a2b;border:1px solid #26344c;border-radius:13px;padding:22px;margin:20px 0}
-.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
-button{background:#5685ff;color:white;border:0;border-radius:7px;padding:12px 18px;font-weight:bold;cursor:pointer}
-button:disabled{opacity:.5;cursor:wait}
-.secondary{background:#263650}
-.tab.active{background:#5685ff}
-.tab{background:#263650}
-textarea,select,input[type=file]{width:100%;padding:13px;background:#0b1322;color:white;border:1px solid #34435e;border-radius:8px}
-textarea{min-height:170px;resize:vertical}
-label{display:block;margin:16px 0 9px;font-weight:bold}
-.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
-.result{display:none}
-.item{background:#0b1322;border:1px solid #26344c;border-radius:8px;padding:14px;margin:12px 0}
-.item p{color:#b4c3d9;line-height:1.5;overflow-wrap:anywhere}
-.good{color:#35d49a}
-.warning{color:#ffca72}
-.error{color:#ff8585;margin-top:12px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#9dbaff}
-footer{text-align:center;color:#9aabc4;padding:30px}
-@media(max-width:600px){main{margin:20px auto}.panel{padding:15px}h1{font-size:25px}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{padding:22px 5%;background:#101a2c;border-bottom:1px solid var(--border)}
+header h1{margin:0;font-size:25px}header p{color:var(--muted);margin:7px 0 0}
+main{max-width:1100px;margin:28px auto;padding:0 18px}
+.tabs{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:20px}
+button,.tab{border:0;border-radius:8px;padding:11px 16px;background:var(--panel2);color:var(--text);cursor:pointer;font-weight:600}
+button.primary,.tab.active{background:var(--blue);color:white}
+button.green{background:#167c58}button.danger{background:#9d3044}
+button:disabled{opacity:.45;cursor:not-allowed}
+.panel{background:var(--panel);border:1px solid var(--border);padding:22px;border-radius:13px;margin-bottom:18px}
+h2{font-size:20px;margin:0 0 16px}h3{font-size:16px;margin:20px 0 9px}
+label{display:block;color:var(--muted);font-size:13px;margin:14px 0 7px}
+input,select,textarea{width:100%;padding:12px;background:#091323;color:var(--text);border:1px solid var(--border);border-radius:8px;font:inherit}
+textarea{min-height:150px;resize:vertical}
+input[type=file]{padding:10px}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.result{white-space:pre-wrap;overflow-wrap:anywhere;background:#091323;border:1px solid var(--border);padding:15px;border-radius:9px;margin-top:15px;line-height:1.55}
+.muted{color:var(--muted)}.success{color:var(--green)}.error{color:var(--red)}
+.hidden{display:none!important}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.status{padding:10px 13px;border-radius:8px;background:#091323;margin-top:12px;color:var(--muted)}
+.small{font-size:12px;color:var(--muted);line-height:1.5}
+footer{text-align:center;color:var(--muted);padding:30px;font-size:12px}
+@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:0 12px}.panel{padding:16px}}
 </style>
 </head>
 <body>
 <header>
- <div class="logo">DevMate</div>
- <div class="muted">by Siddhi Enterprises</div>
+  <h1>DevMate <span style="color:#438cff">by Siddhi Enterprises</span></h1>
+  <p>Developer Problem Resolution Platform</p>
 </header>
 
 <main>
-<h1>Developer Problem Resolution</h1>
-<p class="sub">Understand build errors, dependencies and project issues.</p>
+  <div class="tabs">
+    <button class="tab active" data-tab="doctor">Build &amp; Error Doctor</button>
+    <button class="tab" data-tab="scanner">Project Scanner</button>
+    <button class="tab" data-tab="agent">Local Agent</button>
+  </div>
 
-<div class="tabs">
- <button class="tab active" id="doctorTab">Build & Error Doctor</button>
- <button class="tab" id="scannerTab">Project Scanner</button>
-</div>
+  <section id="doctor" class="panel">
+    <h2>Build &amp; Error Doctor</h2>
+    <p class="muted">Paste an error log to identify likely causes and recommended next steps.</p>
 
-<section class="panel" id="doctor">
-<h3>Build & Error Doctor</h3>
-<label>Development Environment</label>
-<select id="environment">
-<option>Auto Detect</option>
-<option>Node.js / npm</option>
-<option>React</option>
-<option>Expo / React Native</option>
-<option>Android / Gradle</option>
-<option>GitHub Actions</option>
-<option>Git</option>
-<option>TypeScript</option>
-</select>
-<label>Paste your error log</label>
-<textarea id="log" placeholder="Paste your complete error log..."></textarea>
-<div class="actions">
-<button id="diagnose">Diagnose Error</button>
-<button class="secondary" id="uploadLog">Upload Log File</button>
-<button class="secondary" id="clearLog">Clear</button>
-<input type="file" id="logFile" accept=".txt,.log,.json,.yaml,.yml" hidden>
-</div>
-<div id="doctorError" class="error"></div>
-<div class="result" id="doctorResult">
-<h3 class="good">DIAGNOSIS COMPLETE</h3>
-<div class="item"><strong id="dTitle"></strong><p id="dCause"></p></div>
-<div class="item"><strong>Recommended Next Step</strong><p id="dNext"></p></div>
-<div class="item"><strong>Explanation</strong><p id="dExplanation"></p></div>
-<div class="item"><strong>Suggested Command</strong><pre id="dCommand"></pre><button class="secondary" id="copyCommand">Copy Command</button></div>
-<div class="item"><strong>Details</strong><p id="dDetails"></p></div>
-<div class="item"><strong>Relevant Error</strong><pre id="dRelevant"></pre></div>
-<p class="muted" id="dConfidence"></p>
-<p class="muted" id="dDisclaimer"></p>
-</div>
-</section>
+    <label for="environment">Development environment</label>
+    <select id="environment">
+      <option>Auto Detect</option>
+      <option>Node.js / npm</option>
+      <option>React</option>
+      <option>Expo / React Native</option>
+      <option>Android Gradle</option>
+      <option>GitHub Actions</option>
+      <option>TypeScript</option>
+    </select>
 
-<section class="panel" id="scanner" hidden>
-<h3>Project ZIP Scanner</h3>
-<p class="muted">Upload a ZIP project. DevMate will inspect project configuration and report potential issues.</p>
-<label>Select project ZIP file (Maximum 5 MB)</label>
-<input type="file" id="projectFile" accept=".zip">
-<div class="actions">
-<button id="scanProject">Scan Project</button>
-<button class="secondary" id="clearProject">Clear</button>
-</div>
-<div id="scanError" class="error"></div>
+    <label for="errorLog">Error message or build log</label>
+    <textarea id="errorLog" placeholder="Paste your complete error log here..."></textarea>
 
-<div class="result" id="scanResult">
-<h3 class="good">PROJECT SCAN COMPLETE</h3>
-<div class="item">
-<strong id="projectName"></strong>
-<p id="projectInfo"></p>
-</div>
-<div class="item">
-<strong>Project Health</strong>
-<p id="projectHealth"></p>
-</div>
-<div class="item">
-<strong>Dependencies</strong>
-<p id="projectDependencies"></p>
-</div>
-<div class="item">
-<strong>Scripts</strong>
-<p id="projectScripts"></p>
-</div>
-<div class="item">
-<strong>Lock Files</strong>
-<p id="projectLocks"></p>
-</div>
-<div class="item">
-<strong>Important Configuration Files</strong>
-<p id="projectFiles"></p>
-</div>
-<div class="item">
-<strong>Analysis Findings</strong>
-<div id="findings"></div>
-</div>
-<p class="muted" id="scanDisclaimer"></p>
-</div>
-</section>
+    <label for="logFile">Or upload a text log</label>
+    <input id="logFile" type="file" accept=".txt,.log,.json,.yml,.yaml">
+
+    <div class="actions">
+      <button class="primary" id="diagnoseBtn">Diagnose Error</button>
+      <button id="clearDoctor">Clear</button>
+    </div>
+    <div id="doctorResult" class="result hidden"></div>
+  </section>
+
+  <section id="scanner" class="panel hidden">
+    <h2>Project Scanner</h2>
+    <p class="muted">Upload a ZIP of your project for static configuration and dependency analysis.</p>
+    <label for="projectZip">Project ZIP (maximum 5 MB)</label>
+    <input id="projectZip" type="file" accept=".zip">
+    <div class="actions">
+      <button class="primary" id="scanBtn">Scan Project</button>
+    </div>
+    <div id="scanResult" class="result hidden"></div>
+    <p class="small">Static analysis only. DevMate does not execute project code or install dependencies.</p>
+  </section>
+
+  <section id="agent" class="panel hidden">
+    <h2>DevMate Local Agent</h2>
+    <p class="muted">Connect your local computer to preview an approved package.json change.</p>
+
+    <label for="agentUrl">Local Agent URL</label>
+    <input id="agentUrl" value="http://127.0.0.1:4177">
+
+    <label for="agentToken">Access token</label>
+    <input id="agentToken" type="password" autocomplete="off" placeholder="Paste token from CMD">
+
+    <label for="projectPath">Project folder path on your computer</label>
+    <input id="projectPath" placeholder="Example: C:\Users\PC\my-project">
+
+    <div class="actions">
+      <button class="primary" id="connectAgent">Connect Agent</button>
+      <button id="previewFix" disabled>Preview Fix</button>
+    </div>
+
+    <div id="agentStatus" class="status">Not connected</div>
+    <div id="previewResult" class="result hidden"></div>
+
+    <div class="actions">
+      <button class="green" id="approveFix" disabled>Approve &amp; Apply Fix</button>
+      <button class="danger" id="rollbackFix" disabled>Rollback Fix</button>
+    </div>
+    <p class="small">
+      Approval applies only the displayed test-script change to package.json.
+      No project commands are executed. Keep your token private.
+      Browser local-network permission may be required.
+    </p>
+  </section>
 </main>
 
-<footer>
-DevMate by Siddhi Enterprises<br>
-Developer tools for smarter problem resolution.<br>
-© 2026 Siddhi Enterprises. All rights reserved.
-</footer>
+<footer>DevMate v1.7.2 · Siddhi Enterprises · Static diagnosis and user-approved local changes</footer>
 
 <script>
 const $ = id => document.getElementById(id);
 
-function showTab(tab) {
- const doctor = tab === 'doctor';
- $('doctor').hidden = !doctor;
- $('scanner').hidden = doctor;
- $('doctorTab').classList.toggle('active',doctor);
- $('scannerTab').classList.toggle('active',!doctor);
+let agentConnected = false;
+let currentPreviewId = null;
+let currentRollbackId = null;
+
+function showResult(id, content, isError=false) {
+  const el = $(id);
+  el.classList.remove('hidden');
+  el.classList.toggle('error', isError);
+  el.textContent = content;
 }
-$('doctorTab').onclick = () => showTab('doctor');
-$('scannerTab').onclick = () => showTab('scanner');
 
-$('diagnose').onclick = async () => {
- const value = $('log').value.trim();
- $('doctorError').textContent = '';
- $('doctorResult').style.display = 'none';
+function pretty(data) {
+  return typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+}
 
- if (!value) {
-  $('doctorError').textContent = 'Please paste an error log.';
-  return;
- }
-
- const button = $('diagnose');
- button.disabled = true;
- button.textContent = 'Analyzing...';
-
- try {
-  const response = await fetch('/api/diagnose',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({log:value,environment:$('environment').value})
+document.querySelectorAll('.tab').forEach(button => {
+  button.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    button.classList.add('active');
+    ['doctor','scanner','agent'].forEach(id => $(id).classList.toggle('hidden', id !== button.dataset.tab));
   });
+});
+
+$('logFile').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  $('errorLog').value = await file.text();
+});
+
+$('clearDoctor').addEventListener('click', () => {
+  $('errorLog').value = '';
+  $('logFile').value = '';
+  $('doctorResult').classList.add('hidden');
+});
+
+$('diagnoseBtn').addEventListener('click', async () => {
+  const log = $('errorLog').value.trim();
+  if (!log) return alert('Paste an error log first.');
+
+  const button = $('diagnoseBtn');
+  button.disabled = true;
+  button.textContent = 'Diagnosing...';
+
+  try {
+    const response = await fetch('/api/diagnose', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        environment: $('environment').value,
+        log
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Diagnosis request failed.');
+
+    showResult('doctorResult', pretty(data));
+  } catch (error) {
+    showResult('doctorResult', 'ERROR: ' + error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Diagnose Error';
+  }
+});
+
+$('scanBtn').addEventListener('click', async () => {
+  const file = $('projectZip').files[0];
+  if (!file) return alert('Select a project ZIP file.');
+  if (file.size > 5 * 1024 * 1024) return alert('ZIP must be 5 MB or smaller.');
+
+  const button = $('scanBtn');
+  button.disabled = true;
+  button.textContent = 'Scanning...';
+
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = () => reject(new Error('Could not read ZIP file.'));
+      reader.readAsDataURL(file);
+    });
+
+    const response = await fetch('/api/scan', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({zip:base64, filename:file.name})
+    });
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Project scan failed.');
+    showResult('scanResult', pretty(data));
+  } catch (error) {
+    showResult('scanResult', 'ERROR: ' + error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Scan Project';
+  }
+});
+
+function agentHeaders() {
+  return {
+    'Content-Type':'application/json',
+    'Authorization':'Bearer ' + $('agentToken').value.trim()
+  };
+}
+
+function agentBase() {
+  return $('agentUrl').value.trim().replace(/\/+$/, '');
+}
+
+async function agentRequest(endpoint, body) {
+  const response = await fetch(agentBase() + endpoint, {
+    method: 'POST',
+    headers: agentHeaders(),
+    body: JSON.stringify(body)
+  });
+
   const data = await response.json();
-  if (!response.ok || !data.success) throw new Error(data.error || 'Diagnosis failed.');
+  if (!response.ok) throw new Error(data.error || 'Agent request failed.');
+  return data;
+}
 
-  const d = data.details || {};
-  $('dTitle').textContent = data.title || '';
-  $('dCause').textContent = data.cause || '';
-  $('dNext').textContent = data.nextStep || '';
-  $('dExplanation').textContent = data.explanation || '';
-  $('dCommand').textContent = data.suggestedCommand || '';
-  $('dDetails').textContent =
-   'Environment: '+(data.environment || '')+
-   ' | Packages: '+((d.packages || []).map(p=>p.name+'@'+p.version).join(', ') || 'Not detected')+
-   ' | File: '+(d.file || 'Not detected')+
-   ' | Line: '+(d.line || 'Not detected')+
-   ' | Column: '+(d.column || 'Not detected');
-  $('dRelevant').textContent = data.relevantError || d.errorLine || '';
-  $('dConfidence').textContent = 'Match confidence: '+(data.confidence || 'Not available');
-  $('dDisclaimer').textContent = data.disclaimer || '';
-  $('doctorResult').style.display = 'block';
-  $('doctorResult').scrollIntoView({behavior:'smooth'});
- } catch(error) {
-  $('doctorError').textContent = error.message;
- } finally {
-  button.disabled = false;
-  button.textContent = 'Diagnose Error';
- }
-};
+$('connectAgent').addEventListener('click', async () => {
+  const token = $('agentToken').value.trim();
+  if (!token) return alert('Paste your Local Agent token.');
 
-$('uploadLog').onclick = () => $('logFile').click();
-$('logFile').onchange = async e => {
- const file = e.target.files[0];
- if (!file) return;
- if (file.size > 100*1024) {
-  $('doctorError').textContent = 'File exceeds 100 KB.';
-  return;
- }
- $('log').value = await file.text();
- $('doctorError').textContent = 'File loaded. Click Diagnose Error.';
-};
-$('clearLog').onclick = () => {
- $('log').value='';
- $('logFile').value='';
- $('doctorError').textContent='';
- $('doctorResult').style.display='none';
-};
-$('copyCommand').onclick = async () => {
- try {
-  await navigator.clipboard.writeText($('dCommand').textContent);
-  $('copyCommand').textContent='Copied!';
-  setTimeout(()=>$('copyCommand').textContent='Copy Command',1500);
- } catch {
-  $('copyCommand').textContent='Copy unavailable';
- }
-};
+  $('agentStatus').textContent = 'Connecting...';
+  $('connectAgent').disabled = true;
 
-$('scanProject').onclick = async () => {
- const file = $('projectFile').files[0];
- $('scanError').textContent='';
- $('scanResult').style.display='none';
+  try {
+    const response = await fetch(agentBase() + '/api/health', {
+      headers: {'Authorization':'Bearer ' + token}
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Connection failed.');
 
- if (!file) {
-  $('scanError').textContent='Please select a ZIP project.';
-  return;
- }
- if (file.size > 5*1024*1024) {
-  $('scanError').textContent='ZIP must be 5 MB or smaller.';
-  return;
- }
- if (!file.name.toLowerCase().endsWith('.zip')) {
-  $('scanError').textContent='Please select a ZIP file.';
-  return;
- }
-
- const button=$('scanProject');
- button.disabled=true;
- button.textContent='Scanning...';
-
- try {
-  const buffer = await file.arrayBuffer();
-  let binary='';
-  const bytes=new Uint8Array(buffer);
-  const chunk=32768;
-
-  for(let i=0;i<bytes.length;i+=chunk) {
-   binary+=String.fromCharCode(...bytes.subarray(i,i+chunk));
+    agentConnected = true;
+    $('agentStatus').textContent = 'Connected: ' + data.service + ' v' + data.version;
+    $('agentStatus').className = 'status success';
+    $('previewFix').disabled = false;
+  } catch (error) {
+    agentConnected = false;
+    $('agentStatus').textContent = 'Connection failed: ' + error.message;
+    $('agentStatus').className = 'status error';
+    $('previewFix').disabled = true;
+  } finally {
+    $('connectAgent').disabled = false;
   }
-  const base64=btoa(binary);
+});
 
-  const response=await fetch('/api/scan',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({zip:base64,filename:file.name})
-  });
+$('previewFix').addEventListener('click', async () => {
+  if (!agentConnected) return alert('Connect to Local Agent first.');
 
-  const data=await response.json();
-  if(!response.ok || !data.success) throw new Error(data.error || 'Project scan failed.');
+  const projectPath = $('projectPath').value.trim();
+  if (!projectPath) return alert('Enter your local project folder path.');
 
-  const p=data.project || {};
-  $('projectName').textContent=p.name || 'Unknown project';
-  $('projectInfo').textContent=
-   'Version: '+(p.version || 'Not specified')+
-   ' | Framework: '+(p.framework || 'Unknown')+
-   ' | Files: '+(p.totalFiles ?? 0)+
-   ' | Dependencies: '+(p.totalDependencies ?? 0);
+  $('previewFix').disabled = true;
+  $('agentStatus').textContent = 'Creating preview...';
 
-  $('projectHealth').textContent=data.health || 'Analysis complete';
-  $('projectDependencies').textContent=(p.dependencies || []).join(', ') || 'None found';
-  $('projectScripts').textContent=(p.scripts || []).join(', ') || 'None found';
-  $('projectLocks').textContent=(p.lockFiles || []).join(', ') || 'None found';
-  $('projectFiles').textContent=(p.importantFiles || []).join(', ') || 'None found';
+  try {
+    const data = await agentRequest('/api/preview', {projectPath});
+    currentPreviewId = data.previewId;
+    currentRollbackId = null;
 
-  const findings=$('findings');
-  findings.replaceChildren();
+    $('rollbackFix').disabled = true;
+    $('approveFix').disabled = false;
 
-  if(!(data.findings || []).length) {
-   const item=document.createElement('p');
-   item.textContent='No basic configuration issues detected.';
-   findings.appendChild(item);
-  } else {
-   data.findings.forEach(f=>{
-    const item=document.createElement('div');
-    item.className='item';
-    const title=document.createElement('strong');
-    title.textContent=(f.severity || 'info').toUpperCase()+': '+f.title;
-    const description=document.createElement('p');
-    description.textContent=f.description;
-    item.append(title,description);
-    findings.appendChild(item);
-   });
+    showResult('previewResult',
+      'PREVIEW READY\n\n' +
+      pretty(data.changes) +
+      '\n\n' + data.message +
+      '\n\nPreview expires in ' + data.expiresInSeconds + ' seconds.'
+    );
+
+    $('agentStatus').textContent = 'Preview ready. No files changed.';
+    $('agentStatus').className = 'status success';
+  } catch (error) {
+    currentPreviewId = null;
+    $('approveFix').disabled = true;
+    $('agentStatus').textContent = 'Preview failed: ' + error.message;
+    $('agentStatus').className = 'status error';
+  } finally {
+    $('previewFix').disabled = false;
   }
+});
 
-  $('scanDisclaimer').textContent=data.disclaimer || '';
-  $('scanResult').style.display='block';
-  $('scanResult').scrollIntoView({behavior:'smooth'});
- } catch(error) {
-  $('scanError').textContent=error.message;
- } finally {
-  button.disabled=false;
-  button.textContent='Scan Project';
- }
-};
+$('approveFix').addEventListener('click', async () => {
+  if (!currentPreviewId) return alert('Create a preview first.');
 
-$('clearProject').onclick=()=>{
- $('projectFile').value='';
- $('scanError').textContent='';
- $('scanResult').style.display='none';
-};
+  const confirmed = confirm(
+    'Approve this change?\n\nDevMate will add "test": "node --test" to package.json.'
+  );
+  if (!confirmed) return;
 
-fetch('/api/health').catch(()=>{
- $('doctorError').textContent='Unable to connect to DevMate server.';
+  $('approveFix').disabled = true;
+
+  try {
+    const data = await agentRequest('/api/approve', {
+      previewId: currentPreviewId,
+      approved: true
+    });
+
+    currentPreviewId = null;
+    currentRollbackId = data.rollbackId;
+    $('rollbackFix').disabled = false;
+
+    showResult('previewResult', pretty(data));
+    $('agentStatus').textContent = 'Fix applied and JSON verified.';
+    $('agentStatus').className = 'status success';
+  } catch (error) {
+    $('agentStatus').textContent = 'Apply failed: ' + error.message;
+    $('agentStatus').className = 'status error';
+    $('approveFix').disabled = false;
+  }
+});
+
+$('rollbackFix').addEventListener('click', async () => {
+  if (!currentRollbackId) return alert('No available rollback.');
+
+  if (!confirm('Restore the original package.json?')) return;
+
+  $('rollbackFix').disabled = true;
+
+  try {
+    const data = await agentRequest('/api/rollback', {
+      rollbackId: currentRollbackId,
+      approved: true
+    });
+
+    currentRollbackId = null;
+    showResult('previewResult', pretty(data));
+    $('agentStatus').textContent = 'Original package.json restored.';
+    $('agentStatus').className = 'status success';
+  } catch (error) {
+    $('agentStatus').textContent = 'Rollback failed: ' + error.message;
+    $('agentStatus').className = 'status error';
+    $('rollbackFix').disabled = false;
+  }
 });
 </script>
 </body>
