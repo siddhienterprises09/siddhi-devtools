@@ -1,7 +1,6 @@
-
 {
   "name": "siddhi-devtools",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "DevMate - Developer Problem Resolution Platform by Siddhi Enterprises",
   "main": "bin/siddhi.js",
   "bin": {
@@ -10,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "cli": "node bin/siddhi.js",
-    "test": "node test/doctor.test.js"
+    "test": "node test/doctor.test.js && node test/server.test.js"
   },
   "keywords": [
     "devmate",

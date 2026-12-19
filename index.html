@@ -4,378 +4,672 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="DevMate by Siddhi Enterprises - Developer Problem Resolution Platform.">
+<meta name="description" content="DevMate - Developer Error Diagnosis and Resolution Assistant.">
 <title>DevMate | Developer Problem Resolution</title>
+
 <style>
 :root {
-  color-scheme: dark;
-  --bg:#0b1020;
-  --panel:#141d32;
-  --panel2:#10182a;
-  --border:#293650;
+  --bg:#090d18;
+  --panel:#111a2c;
+  --panel2:#17233a;
+  --border:#293955;
   --text:#edf3ff;
-  --muted:#9baac4;
+  --muted:#9aabc4;
   --blue:#5b8cff;
-  --green:#36c995;
-  --red:#ff707d;
+  --cyan:#45d4e8;
+  --green:#39d69b;
+  --red:#ff737e;
+  --yellow:#ffd16b;
 }
+
 * { box-sizing:border-box; }
+
 body {
   margin:0;
+  font-family:Inter,Segoe UI,Arial,sans-serif;
   background:var(--bg);
   color:var(--text);
-  font-family:Inter,Segoe UI,Arial,sans-serif;
+  min-height:100vh;
 }
+
 header {
+  padding:19px 6%;
+  border-bottom:1px solid var(--border);
   display:flex;
   justify-content:space-between;
   align-items:center;
-  padding:20px 7%;
-  border-bottom:1px solid var(--border);
-  background:#0d1425;
+  gap:15px;
+  background:#0c1322;
 }
-.brand { font-size:25px; font-weight:800; letter-spacing:-1px; }
-.brand span { color:var(--blue); }
-.tag { color:var(--muted); font-size:13px; }
-main { max-width:1100px; margin:45px auto; padding:0 20px; }
-.hero { text-align:center; margin-bottom:35px; }
-.hero h1 { font-size:clamp(30px,5vw,45px); margin:0 0 12px; }
-.hero h1 span { color:var(--blue); }
-.hero p { color:var(--muted); line-height:1.7; }
-.status {
-  display:inline-flex;
-  gap:8px;
+
+.brand {
+  display:flex;
   align-items:center;
-  border:1px solid var(--border);
-  background:var(--panel);
-  border-radius:30px;
-  padding:8px 14px;
-  font-size:12px;
-  color:var(--muted);
-  margin-top:10px;
+  gap:12px;
 }
-.dot { width:8px;height:8px;border-radius:50%;background:var(--green); }
-.layout { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+
+.logo {
+  width:43px;
+  height:43px;
+  display:grid;
+  place-items:center;
+  border-radius:13px;
+  background:linear-gradient(135deg,#477dff,#31c4db);
+  color:white;
+  font-size:23px;
+  font-weight:900;
+}
+
+.brand h1 {
+  font-size:21px;
+  margin:0;
+  letter-spacing:.4px;
+}
+
+.brand small {
+  display:block;
+  color:var(--muted);
+  font-size:11px;
+  margin-top:4px;
+}
+
+.status {
+  font-size:12px;
+  color:var(--green);
+  border:1px solid #245b4b;
+  background:#102c28;
+  padding:8px 12px;
+  border-radius:30px;
+}
+
+main {
+  width:min(1050px,92%);
+  margin:35px auto 60px;
+}
+
+.hero {
+  text-align:center;
+  margin-bottom:30px;
+}
+
+.hero h2 {
+  font-size:clamp(27px,5vw,39px);
+  margin:0 0 12px;
+}
+
+.hero h2 span {
+  color:var(--cyan);
+}
+
+.hero p {
+  color:var(--muted);
+  line-height:1.7;
+  max-width:650px;
+  margin:auto;
+}
+
 .panel {
   background:var(--panel);
   border:1px solid var(--border);
-  border-radius:15px;
-  padding:24px;
+  border-radius:17px;
+  padding:25px;
+  margin-bottom:20px;
+  box-shadow:0 12px 35px #0003;
 }
-.panel h2 { font-size:18px; margin:0 0 18px; }
-label { display:block; font-size:13px; color:var(--muted); margin:17px 0 8px; }
+
+.panel h3 {
+  margin:0 0 8px;
+  font-size:18px;
+}
+
+.description {
+  color:var(--muted);
+  font-size:13px;
+  line-height:1.6;
+  margin-bottom:19px;
+}
+
+label {
+  display:block;
+  font-size:13px;
+  color:#d7e4f8;
+  margin:17px 0 9px;
+  font-weight:600;
+}
+
 select,textarea {
   width:100%;
-  background:var(--panel2);
-  border:1px solid var(--border);
-  border-radius:9px;
   color:var(--text);
+  background:#0a1220;
+  border:1px solid var(--border);
+  border-radius:10px;
   padding:13px;
   font:inherit;
   outline:none;
 }
-select:focus,textarea:focus { border-color:var(--blue); }
-textarea { min-height:260px; resize:vertical; line-height:1.6; }
-.upload {
-  display:block;
-  border:1px dashed #435675;
-  border-radius:9px;
-  padding:13px;
-  text-align:center;
-  color:var(--muted);
+
+select:focus,textarea:focus {
+  border-color:var(--blue);
+}
+
+textarea {
+  min-height:190px;
+  resize:vertical;
+  line-height:1.6;
+  font-family:Consolas,monospace;
   font-size:13px;
-  cursor:pointer;
+}
+
+.file-row {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px;
   margin-top:12px;
 }
-.upload input { display:none; }
-.actions { display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
+
+input[type=file] {
+  max-width:100%;
+  color:var(--muted);
+  font-size:12px;
+}
+
+.file-info {
+  color:var(--muted);
+  font-size:12px;
+}
+
+.actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:11px;
+  margin-top:20px;
+}
+
 button {
+  cursor:pointer;
   border:0;
   border-radius:9px;
-  padding:12px 18px;
-  cursor:pointer;
+  padding:12px 19px;
   font-weight:700;
-  font-size:14px;
+  font-size:13px;
+  transition:.2s;
 }
-.primary { background:var(--blue); color:white; flex:1; }
-.secondary { background:#26344e; color:var(--text); }
-button:disabled { opacity:.5; cursor:not-allowed; }
-.result { min-height:350px; }
-.placeholder {
-  color:var(--muted);
-  text-align:center;
-  padding:85px 10px;
-  line-height:1.7;
+
+button:hover { filter:brightness(1.12); }
+
+button:disabled {
+  opacity:.55;
+  cursor:not-allowed;
 }
-.result h3 { font-size:21px; margin:12px 0; }
-.result p { color:#c0cce0; line-height:1.65; font-size:14px; }
-.result .section { margin-top:22px; }
-.result .section strong { color:#fff; display:block; margin-bottom:7px; }
-.result code {
-  display:block;
-  background:#091020;
+
+.primary {
+  background:linear-gradient(120deg,#477dff,#36bfe0);
+  color:white;
+}
+
+.secondary {
+  background:var(--panel2);
+  color:#dce9ff;
   border:1px solid var(--border);
-  border-radius:8px;
-  padding:13px;
-  color:#8eb2ff;
+}
+
+.result {
+  display:none;
+}
+
+.result-top {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-bottom:20px;
+}
+
+.result-top h3 { margin:0; }
+
+.tag {
+  display:inline-block;
+  border-radius:30px;
+  padding:7px 11px;
+  background:#183a35;
+  color:var(--green);
+  font-size:11px;
+  font-weight:700;
+}
+
+.result-title {
+  font-size:22px;
+  margin:10px 0 17px;
+}
+
+.detail-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  margin-top:17px;
+}
+
+.detail {
+  background:#0b1423;
+  border:1px solid var(--border);
+  border-radius:11px;
+  padding:15px;
+  min-width:0;
+}
+
+.detail h4 {
+  font-size:11px;
+  color:var(--muted);
+  text-transform:uppercase;
+  letter-spacing:.7px;
+  margin:0 0 9px;
+}
+
+.detail p {
+  margin:0;
+  line-height:1.6;
+  font-size:13px;
   overflow-wrap:anywhere;
 }
-.result-badge {
-  display:inline-block;
-  padding:6px 10px;
-  border-radius:20px;
-  background:#193c37;
-  color:#6ce2b6;
-  font-size:11px;
+
+.full { grid-column:1/-1; }
+
+.command {
+  background:#070d17;
+  border:1px solid #30415e;
+  border-radius:10px;
+  padding:14px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-top:12px;
 }
-.notice {
-  margin-top:20px;
-  border:1px solid var(--border);
+
+.command code {
+  font-family:Consolas,monospace;
+  font-size:13px;
+  overflow-wrap:anywhere;
+}
+
+.command button {
+  flex-shrink:0;
+  padding:8px 12px;
+}
+
+.disclaimer {
+  color:var(--yellow);
+  background:#302817;
+  border:1px solid #5a4927;
   border-radius:10px;
   padding:13px;
-  color:var(--muted);
   font-size:12px;
   line-height:1.6;
+  margin-top:18px;
 }
-.error { color:var(--red); }
+
+.error {
+  color:#ffc0c5;
+  background:#351c27;
+  border:1px solid #713440;
+  border-radius:10px;
+  padding:13px;
+  font-size:13px;
+  margin-top:15px;
+  display:none;
+}
+
+.loading {
+  display:none;
+  color:var(--cyan);
+  font-size:13px;
+  margin-top:15px;
+}
+
 footer {
+  border-top:1px solid var(--border);
+  padding:25px 15px;
   text-align:center;
   color:var(--muted);
-  padding:35px 15px;
   font-size:12px;
-  border-top:1px solid var(--border);
-  margin-top:55px;
+  line-height:1.8;
 }
-@media(max-width:750px) {
-  .layout { grid-template-columns:1fr; }
-  header { padding:17px 5%; }
-  main { margin-top:30px; }
+
+footer strong { color:var(--text); }
+
+@media(max-width:650px) {
+  header { padding:15px 4%; }
+  main { margin-top:25px; }
+  .panel { padding:18px; }
+  .detail-grid { grid-template-columns:1fr; }
+  .full { grid-column:auto; }
+  .command { align-items:flex-start; }
+  .status { font-size:10px; }
 }
 </style>
 </head>
+
 <body>
+
 <header>
-  <div>
-    <div class="brand">Dev<span>Mate</span></div>
-    <div class="tag">by Siddhi Enterprises</div>
+  <div class="brand">
+    <div class="logo">D</div>
+    <div>
+      <h1>DevMate</h1>
+      <small>Developer Problem Resolution Platform</small>
+    </div>
   </div>
-  <div class="tag">Developer Problem Resolution</div>
+  <div class="status" id="connectionStatus">● Checking service</div>
 </header>
 
 <main>
-  <section class="hero">
-    <h1>Fix developer problems <span>faster.</span></h1>
-    <p>Submit your error log. DevMate analyses it and suggests the next steps.</p>
-    <div class="status"><span class="dot"></span><span id="serverStatus">Checking server...</span></div>
-  </section>
 
-  <div class="layout">
-    <section class="panel">
-      <h2>01 / Submit your error</h2>
+<section class="hero">
+  <h2>Fix the problem. <span>Understand the cause.</span></h2>
+  <p>
+    Analyze developer error logs, identify likely causes and get
+    practical next steps for your development environment.
+  </p>
+</section>
 
-      <label for="environment">Technology / Environment</label>
-      <select id="environment">
-        <option>Auto Detect</option>
-        <option>Node.js / npm</option>
-        <option>React</option>
-        <option>Expo / React Native</option>
-        <option>Android / Gradle</option>
-        <option>GitHub Actions</option>
-        <option>Git</option>
-      </select>
-
-      <label for="errorLog">Paste your error log</label>
-      <textarea id="errorLog" placeholder="Paste the complete error message here..."></textarea>
-
-      <label class="upload">
-        Upload error log (.txt, .log, .json, .yml)
-        <input type="file" id="fileInput" accept=".txt,.log,.json,.yaml,.yml">
-      </label>
-
-      <div class="actions">
-        <button class="primary" id="analyseBtn" onclick="analyse()">Analyse Error →</button>
-        <button class="secondary" onclick="clearAll()">Clear</button>
-      </div>
-
-      <div class="notice">
-        Maximum log size: 100 KB. Remove passwords, API keys, access tokens and private information before submitting logs.
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>02 / Diagnosis report</h2>
-      <div class="result" id="result">
-        <div class="placeholder">
-          <div style="font-size:36px">⌕</div>
-          <strong>Your diagnosis will appear here.</strong>
-          <p>Submit an error log to receive a suggested cause and possible fix.</p>
-        </div>
-      </div>
-    </section>
+<section class="panel">
+  <h3>Error Doctor</h3>
+  <div class="description">
+    Paste your complete error log or upload a supported log file.
+    DevMate will analyze it and provide a diagnosis.
   </div>
+
+  <label for="environment">Development Environment</label>
+  <select id="environment">
+    <option>Auto Detect</option>
+    <option>Node.js / npm</option>
+    <option>React</option>
+    <option>Expo / React Native</option>
+    <option>Android / Gradle</option>
+    <option>GitHub Actions</option>
+    <option>Git</option>
+    <option>TypeScript</option>
+  </select>
+
+  <label for="errorLog">Paste Error Log</label>
+  <textarea id="errorLog"
+    placeholder="Paste your complete error message here..."></textarea>
+
+  <div class="file-row">
+    <input type="file" id="logFile"
+      accept=".txt,.log,.json,.yaml,.yml">
+    <span class="file-info" id="fileInfo">Maximum file size: 100 KB</span>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="analyzeBtn" onclick="analyzeError()">
+      Analyze Error
+    </button>
+    <button class="secondary" onclick="clearForm()">
+      Clear
+    </button>
+  </div>
+
+  <div class="loading" id="loading">
+    Analyzing your error log...
+  </div>
+
+  <div class="error" id="errorBox" role="alert"></div>
+</section>
+
+<section class="panel result" id="resultPanel">
+  <div class="result-top">
+    <h3>Diagnostic Report</h3>
+    <span class="tag" id="confidenceTag">Confidence</span>
+  </div>
+
+  <div class="result-title" id="resultTitle"></div>
+
+  <div class="detail-grid">
+    <div class="detail full">
+      <h4>Likely Cause</h4>
+      <p id="cause"></p>
+    </div>
+
+    <div class="detail full">
+      <h4>Recommended Next Step</h4>
+      <p id="nextStep"></p>
+    </div>
+
+    <div class="detail">
+      <h4>Detected Environment</h4>
+      <p id="detectedEnvironment"></p>
+    </div>
+
+    <div class="detail">
+      <h4>Detected Package</h4>
+      <p id="detectedPackage"></p>
+    </div>
+
+    <div class="detail">
+      <h4>Package Version</h4>
+      <p id="detectedVersion"></p>
+    </div>
+
+    <div class="detail">
+      <h4>Error Location</h4>
+      <p id="detectedFile"></p>
+    </div>
+
+    <div class="detail">
+      <h4>Line / Column</h4>
+      <p id="detectedLine"></p>
+    </div>
+
+    <div class="detail full">
+      <h4>Relevant Error Message</h4>
+      <p id="errorLine"></p>
+    </div>
+
+    <div class="detail full">
+      <h4>Suggested Command</h4>
+      <p id="commandExplanation"></p>
+      <div class="command">
+        <code id="suggestedCommand"></code>
+        <button class="secondary" onclick="copyCommand()">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="disclaimer" id="disclaimer"></div>
+</section>
+
 </main>
 
 <footer>
-  DevMate © 2026 · Siddhi Enterprises<br>
-  Developer assistance platform. Always review suggested changes before applying them.
+  <strong>DevMate</strong> by Siddhi Enterprises<br>
+  Developer tools for smarter problem resolution.<br>
+  © 2026 Siddhi Enterprises. All rights reserved.
 </footer>
 
 <script>
-const logBox = document.getElementById("errorLog");
-const fileInput = document.getElementById("fileInput");
-const resultBox = document.getElementById("result");
-const analyseBtn = document.getElementById("analyseBtn");
+const API = '/api';
 
-async function checkServer() {
-  const status = document.getElementById("serverStatus");
+const $ = id => document.getElementById(id);
+
+function showError(message) {
+  $('errorBox').textContent = message;
+  $('errorBox').style.display = 'block';
+}
+
+function hideError() {
+  $('errorBox').textContent = '';
+  $('errorBox').style.display = 'none';
+}
+
+async function checkHealth() {
   try {
-    const response = await fetch("/api/health");
-    if (!response.ok) throw new Error("Server unavailable");
+    const response = await fetch(API + '/health');
     const data = await response.json();
-    status.textContent = data.service + " server online · v" + data.version;
-  } catch {
-    status.textContent = "Server connection unavailable";
+
+    if (response.ok && data.status === 'ok') {
+      $('connectionStatus').textContent =
+        '● Service Online · v' + data.version;
+      $('connectionStatus').style.color = '#39d69b';
+    } else {
+      throw new Error('Service unavailable');
+    }
+  } catch (error) {
+    $('connectionStatus').textContent = '● Service unavailable';
+    $('connectionStatus').style.color = '#ff737e';
   }
 }
 
-fileInput.addEventListener("change", async () => {
-  const file = fileInput.files[0];
+$('logFile').addEventListener('change', async function() {
+  hideError();
+
+  const file = this.files[0];
   if (!file) return;
 
   if (file.size > 100 * 1024) {
-    alert("File exceeds the 100 KB limit.");
-    fileInput.value = "";
+    showError('File is too large. Maximum supported size is 100 KB.');
+    this.value = '';
+    $('fileInfo').textContent = 'Maximum file size: 100 KB';
     return;
   }
 
   try {
-    logBox.value = await file.text();
-  } catch {
-    alert("Could not read this file.");
+    const text = await file.text();
+    $('errorLog').value = text;
+    $('fileInfo').textContent = file.name + ' loaded successfully';
+  } catch (error) {
+    showError('Unable to read this file. Please try another file.');
+    this.value = '';
   }
 });
 
-async function analyse() {
-  const log = logBox.value.trim();
-  const environment = document.getElementById("environment").value;
+async function analyzeError() {
+  hideError();
+
+  const log = $('errorLog').value.trim();
+  const environment = $('environment').value;
 
   if (!log) {
-    alert("Please paste an error log first.");
+    showError('Please paste an error log or upload a log file first.');
     return;
   }
 
   if (new TextEncoder().encode(log).length > 100 * 1024) {
-    alert("Error log exceeds the 100 KB limit.");
+    showError('Your error log is larger than 100 KB. Please shorten it.');
     return;
   }
 
-  analyseBtn.disabled = true;
-  analyseBtn.textContent = "Analysing...";
-  resultBox.innerHTML = '<div class="placeholder">Analysing your error log...</div>';
+  $('analyzeBtn').disabled = true;
+  $('analyzeBtn').textContent = 'Analyzing...';
+  $('loading').style.display = 'block';
+  $('resultPanel').style.display = 'none';
 
   try {
-    const response = await fetch("/api/diagnose", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+    const response = await fetch(API + '/diagnose', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify({ log, environment })
     });
 
     const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.error || "Diagnosis request failed.");
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || 'Diagnosis request failed.');
     }
 
-    showResult(data);
+    displayResult(data);
+
   } catch (error) {
-    resultBox.innerHTML =
-      '<p class="error"></p><p>Check your internet connection and try again.</p>';
-    resultBox.querySelector(".error").textContent = error.message;
+    showError(
+      error.message === 'Failed to fetch'
+        ? 'Unable to connect to DevMate. Please check your internet connection and try again.'
+        : error.message
+    );
   } finally {
-    analyseBtn.disabled = false;
-    analyseBtn.textContent = "Analyse Error →";
+    $('analyzeBtn').disabled = false;
+    $('analyzeBtn').textContent = 'Analyze Error';
+    $('loading').style.display = 'none';
   }
 }
 
-function showResult(data) {
-  resultBox.replaceChildren();
+function setText(id, value, fallback = 'Not detected') {
+  $(id).textContent =
+    value === null || value === undefined || value === ''
+      ? fallback
+      : String(value);
+}
 
-  const badge = document.createElement("span");
-  badge.className = "result-badge";
-  badge.textContent = data.status === "matched" ? "DIAGNOSIS MATCHED" : "PARTIAL DIAGNOSIS";
-  resultBox.appendChild(badge);
+function displayResult(data) {
+  setText('resultTitle', data.title);
+  setText('cause', data.cause);
+  setText('nextStep', data.nextStep);
+  setText('detectedEnvironment', data.environment);
+  setText('detectedPackage', data.details?.package);
+  setText('detectedVersion', data.details?.version);
+  setText('detectedFile', data.details?.file);
 
-  const title = document.createElement("h3");
-  title.textContent = data.title;
-  resultBox.appendChild(title);
+  const line = data.details?.line;
+  const column = data.details?.column;
 
-  addSection("Environment", data.environment || "Auto Detect");
-  addSection("Possible cause", data.cause);
-  addSection("Recommended next step", data.fix);
+  setText(
+    'detectedLine',
+    line ? 'Line ' + line + (column ? ', Column ' + column : '') : null
+  );
 
-  if (data.suggestedCommand) {
-    const section = document.createElement("div");
-    section.className = "section";
+  setText('errorLine', data.details?.errorLine);
+  setText('commandExplanation', data.explanation);
+  setText('suggestedCommand', data.suggestedCommand);
+  setText('disclaimer', data.disclaimer);
 
-    const heading = document.createElement("strong");
-    heading.textContent = "Suggested command (review before running)";
+  const confidence = data.confidence || 'Unknown';
+  $('confidenceTag').textContent = confidence + ' Confidence';
 
-    const code = document.createElement("code");
-    code.textContent = data.suggestedCommand;
+  $('confidenceTag').style.background =
+    confidence === 'High' ? '#183a35' :
+    confidence === 'Medium' ? '#3a321e' : '#38252a';
 
-    const copy = document.createElement("button");
-    copy.className = "secondary";
-    copy.style.marginTop = "10px";
-    copy.textContent = "Copy command";
-    copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(data.suggestedCommand);
-        copy.textContent = "Copied";
-      } catch {
-        copy.textContent = "Copy unavailable";
-      }
-    };
+  $('confidenceTag').style.color =
+    confidence === 'High' ? '#39d69b' :
+    confidence === 'Medium' ? '#ffd16b' : '#ff929b';
 
-    section.append(heading, code, copy);
-    resultBox.appendChild(section);
-  }
+  $('resultPanel').style.display = 'block';
+  $('resultPanel').scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  });
+}
 
-  if (data.matches && data.matches.length > 1) {
-    const names = data.matches.map(item => item.title).join(", ");
-    addSection("Other possible matches", names);
-  }
+async function copyCommand() {
+  const command = $('suggestedCommand').textContent;
 
-  addSection("Match confidence", data.confidence || "Not established");
+  if (!command) return;
 
-  const note = document.createElement("div");
-  note.className = "notice";
-  note.textContent =
-    "This is a rule-based diagnostic suggestion, not an AI-generated or guaranteed fix. DevMate has not changed your files or executed any commands. Review the diagnosis before making changes.";
-  resultBox.appendChild(note);
-
-  function addSection(label, value) {
-    const section = document.createElement("div");
-    section.className = "section";
-
-    const heading = document.createElement("strong");
-    heading.textContent = label;
-
-    const paragraph = document.createElement("p");
-    paragraph.textContent = value || "Not available";
-
-    section.append(heading, paragraph);
-    resultBox.appendChild(section);
+  try {
+    await navigator.clipboard.writeText(command);
+    $('suggestedCommand').textContent = command;
+    const button = document.querySelector('.command button');
+    button.textContent = 'Copied!';
+    setTimeout(() => button.textContent = 'Copy', 1500);
+  } catch (error) {
+    showError('Copy failed. Please select and copy the command manually.');
   }
 }
 
-function clearAll() {
-  logBox.value = "";
-  fileInput.value = "";
-  resultBox.innerHTML =
-    '<div class="placeholder"><div style="font-size:36px">⌕</div><strong>Your diagnosis will appear here.</strong><p>Submit an error log to receive a suggested cause and possible fix.</p></div>';
+function clearForm() {
+  $('errorLog').value = '';
+  $('logFile').value = '';
+  $('fileInfo').textContent = 'Maximum file size: 100 KB';
+  $('resultPanel').style.display = 'none';
+  hideError();
 }
 
-checkServer();
+checkHealth();
 </script>
+
 </body>
 </html>
