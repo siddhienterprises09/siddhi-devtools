@@ -8,10 +8,12 @@ const AdmZip = require('adm-zip');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
+
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_ZIP = 5 * 1024 * 1024;
 const MAX_FILES = 1500;
 const MAX_UNCOMPRESSED = 30 * 1024 * 1024;
+
 const requests = new Map();
 
 const RULES = [
@@ -77,7 +79,12 @@ function send(res, status, data, type = 'application/json; charset=utf-8') {
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store'
   });
-  res.end(type.startsWith('application/json') ? JSON.stringify(data) : data);
+
+  res.end(
+    type.startsWith('application/json')
+      ? JSON.stringify(data)
+      : data
+  );
 }
 
 function rateLimited(ip) {
@@ -91,6 +98,7 @@ function rateLimited(ip) {
 
   entry.count++;
   requests.set(ip, entry);
+
   return entry.count > 30;
 }
 
@@ -117,8 +125,13 @@ function diagnose(log, environment) {
   const primary = matches[0];
 
   const packages = [
-    ...log.matchAll(/(?:Found:|peer\s+\w+|from)\s+(@?[\w./-]+)@(\d+(?:\.\d+)*)/gi)
-  ].map(m => ({ name: m[1], version: m[2] }));
+    ...log.matchAll(
+      /(?:Found:|peer\s+\w+|from)\s+(@?[\w./-]+)@(\d+(?:\.\d+)*)/gi
+    )
+  ].map(m => ({
+    name: m[1],
+    version: m[2]
+  }));
 
   const location = log.match(
     /((?:[A-Za-z]:)?[./\\\w @()-]+\.(?:js|jsx|ts|tsx|json)):(\d+):(\d+)/i
@@ -158,12 +171,188 @@ function diagnose(log, environment) {
       nextStep: m.nextStep,
       suggestedCommand: m.command
     })),
-    disclaimer: 'Rule-based suggestion only. Not guaranteed. DevMate has not changed files or executed commands.'
+    disclaimer: 'Rule-based suggestion only. DevMate has not changed files or executed commands.'
+  };
+}
+
+function addFinding(findings, severity, title, description, recommendation, category) {
+  findings.push({
+    id: category || title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    severity,
+    title,
+    description,
+    recommendation
+  });
+}
+
+function analyzeProject(pkg, files) {
+  const findings = [];
+  const recommendations = [];
+
+  if (!pkg) {
+    addFinding(
+      findings,
+      'warning',
+      'package.json not found',
+      'No package.json was found in the uploaded project.',
+      'Check whether the correct project folder was included.',
+      'missing-package-json'
+    );
+
+    return {
+      findings,
+      recommendations,
+      health: 'Review required',
+      score: 0
+    };
+  }
+
+  const deps = {
+    ...(pkg.dependencies || {}),
+    ...(pkg.devDependencies || {})
+  };
+
+  const scripts = pkg.scripts || {};
+
+  if (!pkg.name) {
+    addFinding(
+      findings,
+      'warning',
+      'Project name missing',
+      'package.json does not contain a project name.',
+      'Add a valid project name to package.json.',
+      'missing-project-name'
+    );
+  }
+
+  if (!scripts.start && !scripts.dev) {
+    addFinding(
+      findings,
+      'warning',
+      'Start script missing',
+      'Neither start nor dev script is configured.',
+      'Review the application entry point and define the appropriate start script.',
+      'missing-start-script'
+    );
+  }
+
+  if (!scripts.test) {
+    addFinding(
+      findings,
+      'info',
+      'Test script not configured',
+      'No test script was found in package.json.',
+      'Add a test script after selecting a test framework.',
+      'missing-test-script'
+    );
+  }
+
+  if (deps.react && deps['react-dom'] && deps.react !== deps['react-dom']) {
+    addFinding(
+      findings,
+      'warning',
+      'React version declarations differ',
+      'React and React DOM declare different version ranges.',
+      'Check framework compatibility and align supported versions if required.',
+      'react-version-mismatch'
+    );
+  }
+
+  if (deps.expo && !deps.react) {
+    addFinding(
+      findings,
+      'warning',
+      'React dependency not declared',
+      'Expo project does not directly declare React.',
+      'Check the Expo SDK compatibility requirements for React.',
+      'expo-react-dependency'
+    );
+  }
+
+  if (deps.next && !deps.react) {
+    addFinding(
+      findings,
+      'warning',
+      'React dependency not declared',
+      'Next.js project does not directly declare React.',
+      'Review the Next.js dependency configuration.',
+      'next-react-dependency'
+    );
+  }
+
+  if (Object.keys(deps).length === 0) {
+    addFinding(
+      findings,
+      'info',
+      'No dependencies declared',
+      'No dependencies were found in package.json.',
+      'Confirm whether this project requires external packages.',
+      'no-dependencies'
+    );
+  }
+
+  const hasLock = files.some(name =>
+    /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(name)
+  );
+
+  if (Object.keys(deps).length > 0 && !hasLock) {
+    addFinding(
+      findings,
+      'info',
+      'Lock file not found',
+      'No npm, Yarn or pnpm lock file was detected.',
+      'If this project uses a package manager, generate and commit its lock file.',
+      'missing-lockfile'
+    );
+  }
+
+  const hasTsConfig = files.some(name =>
+    /(^|\/)tsconfig\.json$/.test(name)
+  );
+
+  if (deps.typescript && !hasTsConfig) {
+    addFinding(
+      findings,
+      'info',
+      'TypeScript configuration not found',
+      'TypeScript dependency exists but tsconfig.json was not detected.',
+      'Check whether the project requires a TypeScript configuration.',
+      'missing-tsconfig'
+    );
+  }
+
+  for (const finding of findings) {
+    recommendations.push({
+      findingId: finding.id,
+      priority: finding.severity === 'warning' ? 'Review soon' : 'Review',
+      action: finding.recommendation
+    });
+  }
+
+  const warnings = findings.filter(f => f.severity === 'warning').length;
+  const infos = findings.filter(f => f.severity === 'info').length;
+
+  const score = Math.max(
+    0,
+    100 - warnings * 15 - infos * 5
+  );
+
+  return {
+    findings,
+    recommendations,
+    score,
+    health: warnings > 0 ? 'Review required' :
+      infos > 0 ? 'Minor improvements suggested' :
+      'No basic issues detected'
   };
 }
 
 function scanProject(base64, filename) {
-  if (typeof base64 !== 'string' || !base64 || base64.length > Math.ceil(MAX_ZIP * 4 / 3) + 100) {
+  if (
+    typeof base64 !== 'string' ||
+    !base64 ||
+    base64.length > Math.ceil(MAX_ZIP * 4 / 3) + 100
+  ) {
     throw new Error('Invalid ZIP data or ZIP exceeds 5 MB.');
   }
 
@@ -173,9 +362,11 @@ function scanProject(base64, filename) {
     throw new Error('ZIP file exceeds 5 MB.');
   }
 
-  if (zipBuffer.length < 4 ||
-      zipBuffer[0] !== 0x50 ||
-      zipBuffer[1] !== 0x4b) {
+  if (
+    zipBuffer.length < 4 ||
+    zipBuffer[0] !== 0x50 ||
+    zipBuffer[1] !== 0x4b
+  ) {
     throw new Error('Uploaded file is not a valid ZIP archive.');
   }
 
@@ -194,9 +385,11 @@ function scanProject(base64, filename) {
 
     const name = entry.entryName.replace(/\\/g, '/');
 
-    if (name.startsWith('/') ||
-        name.split('/').includes('..') ||
-        /^[a-zA-Z]:/.test(name)) {
+    if (
+      name.startsWith('/') ||
+      name.split('/').includes('..') ||
+      /^[a-zA-Z]:/.test(name)
+    ) {
       throw new Error('Unsafe file path detected in ZIP.');
     }
 
@@ -209,7 +402,7 @@ function scanProject(base64, filename) {
     fileNames.push(name);
   }
 
-  const findFile = (name) => {
+  function findFile(name) {
     const entry = entries.find(e =>
       !e.isDirectory &&
       e.entryName.replace(/\\/g, '/').split('/').pop() === name
@@ -222,7 +415,7 @@ function scanProject(base64, filename) {
     }
 
     return entry.getData().toString('utf8');
-  };
+  }
 
   const packageText = findFile('package.json');
   let pkg = null;
@@ -235,81 +428,25 @@ function scanProject(base64, filename) {
     }
   }
 
+  if (pkg && (!pkg || typeof pkg !== 'object' || Array.isArray(pkg))) {
+    throw new Error('package.json must contain a JSON object.');
+  }
+
   const dependencies = {
     ...(pkg?.dependencies || {}),
     ...(pkg?.devDependencies || {})
   };
 
   const dependencyNames = Object.keys(dependencies);
-
   const scripts = pkg?.scripts || {};
+
   const framework = dependencies.expo
     ? 'Expo / React Native'
-    : dependencies.react
-      ? 'React'
-      : dependencies.next
-        ? 'Next.js'
+    : dependencies.next
+      ? 'Next.js'
+      : dependencies.react
+        ? 'React'
         : 'Node.js / npm';
-
-  const findings = [];
-
-  if (!pkg) {
-    findings.push({
-      severity: 'warning',
-      title: 'package.json not found',
-      description: 'No package.json was found in the uploaded project.'
-    });
-  } else {
-    if (!pkg.name) {
-      findings.push({
-        severity: 'warning',
-        title: 'Project name missing',
-        description: 'package.json does not contain a project name.'
-      });
-    }
-
-    if (!scripts.start && !scripts.dev) {
-      findings.push({
-        severity: 'warning',
-        title: 'Start script missing',
-        description: 'No start or dev script was found in package.json.'
-      });
-    }
-
-    if (!scripts.test) {
-      findings.push({
-        severity: 'info',
-        title: 'Test script not configured',
-        description: 'No test script was found in package.json.'
-      });
-    }
-
-    if (dependencies.react && dependencies['react-dom']) {
-      if (dependencies.react !== dependencies['react-dom']) {
-        findings.push({
-          severity: 'warning',
-          title: 'React version declarations differ',
-          description: 'React and React DOM declare different version ranges. Verify compatibility.'
-        });
-      }
-    }
-
-    if (dependencies.expo && !dependencies.react) {
-      findings.push({
-        severity: 'warning',
-        title: 'React dependency not declared',
-        description: 'Expo project does not directly declare React.'
-      });
-    }
-
-    if (dependencyNames.length === 0) {
-      findings.push({
-        severity: 'info',
-        title: 'No dependencies declared',
-        description: 'No dependencies were found in package.json.'
-      });
-    }
-  }
 
   const lockFiles = fileNames.filter(name =>
     /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(name)
@@ -319,8 +456,11 @@ function scanProject(base64, filename) {
     /(^|\/)(package\.json|app\.json|app\.config\.js|app\.config\.ts|tsconfig\.json|vite\.config\.[jt]s|next\.config\.[jt]s|Dockerfile|README\.md)$/.test(name)
   );
 
+  const analysis = analyzeProject(pkg, fileNames);
+
   return {
     success: true,
+    version: '1.7.4',
     project: {
       filename: String(filename || 'project.zip').slice(0, 150),
       name: pkg?.name || 'Unknown project',
@@ -333,9 +473,18 @@ function scanProject(base64, filename) {
       lockFiles,
       importantFiles: importantFiles.slice(0, 100)
     },
-    findings,
-    health: findings.some(f => f.severity === 'warning') ? 'Review required' : 'No basic issues detected',
-    disclaimer: 'Automated static project inspection only. No project code was executed, installed or modified. Findings are not a guarantee of build success.'
+    diagnosis: {
+      engine: 'DevMate Smart Project Diagnosis',
+      mode: 'Static rule-based analysis',
+      health: analysis.health,
+      score: analysis.score,
+      findings: analysis.findings,
+      recommendations: analysis.recommendations
+    },
+    findings: analysis.findings,
+    recommendations: analysis.recommendations,
+    health: analysis.health,
+    disclaimer: 'Static project analysis only. No project code was executed, installed or modified. Health score is an internal heuristic, not a build-success guarantee.'
   };
 }
 
@@ -346,19 +495,27 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, {
       status: 'ok',
       service: 'DevMate',
-      version: '1.5.0',
-      mode: 'rule-based'
+      version: '1.7.4',
+      mode: 'smart-static-diagnosis'
     });
   }
 
-  if (req.method === 'POST' &&
-      (pathname === '/api/diagnose' || pathname === '/api/scan')) {
+  if (
+    req.method === 'POST' &&
+    (pathname === '/api/diagnose' || pathname === '/api/scan')
+  ) {
     if (rateLimited(req.socket.remoteAddress || 'unknown')) {
-      return send(res, 429, { success: false, error: 'Too many requests. Try again later.' });
+      return send(res, 429, {
+        success: false,
+        error: 'Too many requests. Try again later.'
+      });
     }
 
     if (!String(req.headers['content-type'] || '').includes('application/json')) {
-      return send(res, 415, { success: false, error: 'Content-Type must be application/json.' });
+      return send(res, 415, {
+        success: false,
+        error: 'Content-Type must be application/json.'
+      });
     }
 
     try {
@@ -367,20 +524,35 @@ const server = http.createServer(async (req, res) => {
 
       if (pathname === '/api/diagnose') {
         if (typeof input.log !== 'string' || !input.log.trim()) {
-          return send(res, 400, { success: false, error: 'A non-empty log string is required.' });
+          return send(res, 400, {
+            success: false,
+            error: 'A non-empty log string is required.'
+          });
         }
 
-        return send(res, 200, diagnose(
-          input.log.slice(0, 100 * 1024),
-          String(input.environment || 'Auto Detect')
-        ));
+        return send(
+          res,
+          200,
+          diagnose(
+            input.log.slice(0, 100 * 1024),
+            String(input.environment || 'Auto Detect')
+          )
+        );
       }
 
       if (!input.zip) {
-        return send(res, 400, { success: false, error: 'ZIP data is required.' });
+        return send(res, 400, {
+          success: false,
+          error: 'ZIP data is required.'
+        });
       }
 
-      return send(res, 200, scanProject(input.zip, input.filename));
+      return send(
+        res,
+        200,
+        scanProject(input.zip, input.filename)
+      );
+
     } catch (error) {
       return send(res, 400, {
         success: false,
@@ -389,19 +561,33 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+  if (
+    req.method === 'GET' &&
+    (pathname === '/' || pathname === '/index.html')
+  ) {
     const file = path.join(ROOT, 'index.html');
 
     if (!fs.existsSync(file)) {
-      return send(res, 404, { success: false, error: 'Dashboard not found.' });
+      return send(res, 404, {
+        success: false,
+        error: 'Dashboard not found.'
+      });
     }
 
-    return send(res, 200, fs.readFileSync(file, 'utf8'), 'text/html; charset=utf-8');
+    return send(
+      res,
+      200,
+      fs.readFileSync(file, 'utf8'),
+      'text/html; charset=utf-8'
+    );
   }
 
-  return send(res, 404, { success: false, error: 'Route not found.' });
+  return send(res, 404, {
+    success: false,
+    error: 'Route not found.'
+  });
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`DevMate v1.5.0 server running on port ${PORT}`);
+  console.log(`DevMate v1.7.4 server running on port ${PORT}`);
 });
