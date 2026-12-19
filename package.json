@@ -1,16 +1,24 @@
-
 {
   "name": "siddhi-devtools",
-  "version": "0.2.0",
-  "description": "Developer package management tools by Siddhi Enterprises",
+  "version": "0.3.0",
+  "description": "Developer package management tools with Node.js/npm error diagnosis by Siddhi Enterprises",
   "main": "bin/siddhi.js",
   "bin": {
     "siddhi": "bin/siddhi.js"
   },
   "scripts": {
-    "start": "node bin/siddhi.js"
+    "start": "node bin/siddhi.js",
+    "test": "node test/doctor.test.js"
   },
-  "keywords": ["siddhi", "developer-tools", "package-manager", "cli"],
+  "keywords": [
+    "siddhi",
+    "developer-tools",
+    "package-manager",
+    "cli",
+    "nodejs",
+    "npm",
+    "error-diagnosis"
+  ],
   "author": "Siddhi Enterprises",
   "license": "MIT"
 }

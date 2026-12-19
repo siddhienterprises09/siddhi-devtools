@@ -1,0 +1,14 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../bin/siddhi.js'), 'utf8');
+assert.match(source, /npm dependency conflict \(ERESOLVE\)/);
+assert.match(source, /Module not found/);
+assert.match(source, /File or directory not found \(ENOENT\)/);
+assert.match(source, /Permission error/);
+assert.match(source, /Requested package version does not exist/);
+assert.match(source, /JavaScript syntax error/);
+assert.match(source, /Unclassified Node\.js\/npm error/);
+assert.match(source, /does not edit files or run suggested commands/);
+console.log('Doctor rule and safety smoke tests passed.');
