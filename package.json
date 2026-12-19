@@ -1,6 +1,6 @@
 {
   "name": "siddhi-devtools",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Developer package management tools with Node.js/npm error diagnosis by Siddhi Enterprises",
   "main": "bin/siddhi.js",
   "bin": {

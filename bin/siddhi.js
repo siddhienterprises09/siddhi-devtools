@@ -1,49 +1,65 @@
-
-
 'use strict';
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const args = process.argv.slice(2);
 const command = args[0];
 
-function runNpm(npmArgs) {
-  const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', npmArgs, {
-    stdio: 'inherit',
-    shell: process.platform === 'win32'
-  });
+function runNpm(npmArgs, capture = false) {
+  const result = spawnSync(
+    process.platform === 'win32' ? 'npm.cmd' : 'npm',
+    npmArgs,
+    {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+      stdio: capture ? 'pipe' : 'inherit'
+    }
+  );
+
   if (result.error) {
     console.error(`Could not start npm: ${result.error.message}`);
     process.exitCode = 1;
-    return;
+    return null;
   }
+
+  if (capture) {
+    if (result.status !== 0) {
+      console.error(result.stderr || result.stdout || 'npm command failed.');
+      process.exitCode = result.status || 1;
+      return null;
+    }
+    return result.stdout;
+  }
+
   process.exitCode = result.status === null ? 1 : result.status;
+  return null;
 }
 
 function help() {
   console.log(`
 Siddhi DevTools v${VERSION}
+
 Commands:
   siddhi help
   siddhi version
   siddhi env
-  siddhi environment
+  siddhi health
+  siddhi doctor [log-file]
+  siddhi doctor --text <error>
   siddhi init <project-name>
   siddhi install <package>
   siddhi uninstall <package>
   siddhi list
   siddhi search <keyword>
-  siddhi doctor [log-file]
-  siddhi doctor --text <error>
 
 Examples:
+  siddhi health
   siddhi env
-  siddhi doctor npm-error.txt
-  siddhi doctor --text "Error: Cannot find module 'express'"
-  npm install express 2>&1 | siddhi doctor
+  siddhi doctor --text "Cannot find module express"
 `);
 }
 
@@ -56,37 +72,159 @@ function environmentDoctor() {
   console.log(`\nSiddhi DevTools Environment Doctor v${VERSION}`);
   console.log(`Platform: ${process.platform}`);
   console.log(`Architecture: ${process.arch}`);
-  console.log(`OS: ${require('os').release()}`);
+  console.log(`OS: ${os.release()}`);
   console.log(`Node.js: ${process.version}`);
   console.log(`npm: ${npm.status === 0 ? npm.stdout.trim() : 'Not available'}`);
   console.log(`Working directory: ${process.cwd()}`);
 
   const packageFile = path.join(process.cwd(), 'package.json');
 
-  if (fs.existsSync(packageFile)) {
-    try {
-      const pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
-      console.log('package.json: Valid');
-      console.log(`Project: ${pkg.name || 'Unnamed'}`);
-      console.log(`Version: ${pkg.version || 'Not specified'}`);
-      console.log(`Dependencies: ${Object.keys(pkg.dependencies || {}).length}`);
-      console.log(`Dev dependencies: ${Object.keys(pkg.devDependencies || {}).length}`);
-      console.log(`Node requirement: ${(pkg.engines && pkg.engines.node) || 'Not specified'}`);
-      console.log(`npm scripts: ${Object.keys(pkg.scripts || {}).join(', ') || 'None'}`);
-    } catch (error) {
-      console.log(`package.json: Invalid JSON - ${error.message}`);
-    }
-  } else {
+  if (!fs.existsSync(packageFile)) {
     console.log('package.json: Not found');
+    return;
   }
 
-  console.log(`node_modules: ${fs.existsSync(path.join(process.cwd(), 'node_modules')) ? 'Present' : 'Not found'}`);
+  try {
+    const pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+    console.log('package.json: Valid');
+    console.log(`Project: ${pkg.name || 'Unnamed'}`);
+    console.log(`Version: ${pkg.version || 'Not specified'}`);
+    console.log(`Dependencies: ${Object.keys(pkg.dependencies || {}).length}`);
+    console.log(`Dev dependencies: ${Object.keys(pkg.devDependencies || {}).length}`);
+    console.log(`npm scripts: ${Object.keys(pkg.scripts || {}).join(', ') || 'None'}`);
+  } catch (error) {
+    console.log(`package.json: Invalid JSON - ${error.message}`);
+  }
 
-  const locks = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml']
-    .filter(file => fs.existsSync(path.join(process.cwd(), file)));
-
-  console.log(`Lock files: ${locks.join(', ') || 'None'}`);
   console.log('\nEnvironment scan complete. No files were changed.');
+}
+
+function projectHealth() {
+  console.log(`\nSiddhi DevTools Project Health Doctor v${VERSION}`);
+  console.log('-----------------------------------------------');
+
+  const packageFile = path.join(process.cwd(), 'package.json');
+
+  if (!fs.existsSync(packageFile)) {
+    console.log('FAIL: package.json not found.');
+    console.log('Run this command inside a Node.js project folder.');
+    return;
+  }
+
+  let pkg;
+
+  try {
+    pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+    console.log('PASS: package.json is valid JSON.');
+  } catch (error) {
+    console.log(`FAIL: Invalid package.json: ${error.message}`);
+    return;
+  }
+
+  if (pkg.name) {
+    console.log(`PASS: Project name: ${pkg.name}`);
+  } else {
+    console.log('WARNING: Project name is missing.');
+  }
+
+  if (pkg.version) {
+    console.log(`PASS: Project version: ${pkg.version}`);
+  } else {
+    console.log('WARNING: Project version is missing.');
+  }
+
+  const dependencies = pkg.dependencies || {};
+  const devDependencies = pkg.devDependencies || {};
+  const allDependencies = { ...dependencies, ...devDependencies };
+
+  console.log(`\nDependencies declared: ${Object.keys(dependencies).length}`);
+  console.log(`Dev dependencies declared: ${Object.keys(devDependencies).length}`);
+
+  const nodeModules = path.join(process.cwd(), 'node_modules');
+
+  if (Object.keys(allDependencies).length === 0) {
+    console.log('INFO: No dependencies declared.');
+  } else if (!fs.existsSync(nodeModules)) {
+    console.log('WARNING: node_modules folder is missing.');
+    console.log('Suggested action: Run npm install after reviewing package.json.');
+  } else {
+    console.log('PASS: node_modules folder exists.');
+  }
+
+  const scripts = pkg.scripts || {};
+  const scriptNames = Object.keys(scripts);
+
+  console.log('\nScripts:');
+
+  if (scriptNames.length === 0) {
+    console.log('WARNING: No npm scripts are defined.');
+  } else {
+    scriptNames.forEach(name => {
+      console.log(`  PASS: ${name} -> ${scripts[name]}`);
+    });
+  }
+
+  if (scriptNames.includes('start')) {
+    console.log('PASS: Start script exists.');
+  } else {
+    console.log('INFO: No start script defined.');
+  }
+
+  const lockFiles = [
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'yarn.lock',
+    'pnpm-lock.yaml'
+  ];
+
+  const foundLocks = lockFiles.filter(file =>
+    fs.existsSync(path.join(process.cwd(), file))
+  );
+
+  if (foundLocks.length) {
+    console.log(`\nPASS: Lock file found: ${foundLocks.join(', ')}`);
+  } else {
+    console.log('\nWARNING: No dependency lock file found.');
+  }
+
+  if (fs.existsSync(path.join(process.cwd(), '.git'))) {
+    console.log('PASS: Git repository detected.');
+  } else {
+    console.log('INFO: Git repository not detected.');
+  }
+
+  console.log('\nChecking installed dependency consistency...');
+
+  const result = spawnSync(
+    process.platform === 'win32' ? 'npm.cmd' : 'npm',
+    ['ls', '--depth=0', '--json'],
+    {
+      encoding: 'utf8',
+      shell: process.platform === 'win32'
+    }
+  );
+
+  if (result.stdout) {
+    try {
+      const installed = JSON.parse(result.stdout);
+      const problems = installed.problems || [];
+
+      if (problems.length) {
+        console.log('WARNING: npm reports dependency problems:');
+        problems.forEach(problem => console.log(`  - ${problem}`));
+      } else {
+        console.log('PASS: npm reports no top-level dependency problems.');
+      }
+    } catch {
+      console.log('INFO: Could not parse npm dependency report.');
+    }
+  } else {
+    console.log('INFO: Dependency report unavailable.');
+  }
+
+  console.log('\n-----------------------------------------------');
+  console.log('Project health scan completed.');
+  console.log('Safety: Read-only checks. No project files changed.');
 }
 
 function diagnose(errorText) {
@@ -96,7 +234,7 @@ function diagnose(errorText) {
     return {
       title: 'No error text received',
       cause: 'The doctor needs an error message or log to inspect.',
-      actions: ['Run the failing command again and save or copy its complete error output.'],
+      actions: ['Run the failing command again and save its complete error output.'],
       confidence: 'low'
     };
   }
@@ -105,61 +243,61 @@ function diagnose(errorText) {
     {
       test: /ERESOLVE|unable to resolve dependency tree|peer dep(endency)? conflict/i,
       title: 'npm dependency conflict (ERESOLVE)',
-      cause: 'One or more packages require incompatible dependency or peer-dependency versions.',
+      cause: 'Packages require incompatible dependency versions.',
       actions: [
-        'Read the package names and required versions in the ERESOLVE report.',
-        'Choose mutually compatible package versions, then run npm install again.',
-        'Avoid using --force or --legacy-peer-deps as a first fix.'
+        'Inspect package names and required versions in the ERESOLVE report.',
+        'Choose compatible package versions.',
+        'Avoid --force as a first fix.'
       ]
     },
     {
       test: /MODULE_NOT_FOUND|Cannot find module|ERR_MODULE_NOT_FOUND/i,
       title: 'Module not found',
-      cause: 'Node.js cannot resolve an imported module or the path named in the error.',
+      cause: 'Node.js cannot resolve an imported module or file path.',
       actions: [
-        'Check the exact module or file path in the error.',
-        'If it is a package, verify it appears in package.json and install dependencies with npm install.',
-        'If it is a local file, check spelling and relative import path.'
+        'Check the module name and import path.',
+        'Verify the package is declared in package.json.',
+        'Check local file spelling and relative paths.'
       ]
     },
     {
       test: /ENOENT|no such file or directory/i,
-      title: 'File or directory not found (ENOENT)',
-      cause: 'The command is looking for a file or folder that does not exist at the specified path.',
+      title: 'File or directory not found',
+      cause: 'A required file or directory does not exist at the specified path.',
       actions: [
-        'Check the path and current working directory.',
-        'Confirm the expected file is present.',
-        'Inspect the package name and project files mentioned in the log.'
+        'Check the current working directory.',
+        'Verify the file path and filename.',
+        'Inspect the command that produced the error.'
       ]
     },
     {
       test: /EACCES|EPERM|permission denied|operation not permitted/i,
       title: 'Permission error',
-      cause: 'The current account or process does not have permission to access a file or directory.',
+      cause: 'The process does not have permission to access a file or directory.',
       actions: [
-        'Check permissions of the specific path in the error.',
-        'Prefer fixing project-folder permissions or using a user-level Node installation.',
-        'Avoid routinely running npm with administrator privileges.'
+        'Check permissions on the reported path.',
+        'Prefer correcting project-folder permissions.',
+        'Avoid routinely running scripts as administrator.'
       ]
     },
     {
       test: /ETARGET|No matching version found|notarget/i,
-      title: 'Requested package version does not exist (ETARGET)',
-      cause: 'The requested package version may not be published, may be mistyped, or may not be available from the configured registry.',
+      title: 'Package version not found',
+      cause: 'The requested package version may not exist in the configured registry.',
       actions: [
-        'Check the package name and requested version in package.json.',
-        'Confirm the version exists in the configured package registry.',
-        'If using a private registry, verify its configuration.'
+        'Check package name and version.',
+        'Confirm the version exists in the registry.',
+        'Check private registry configuration if applicable.'
       ]
     },
     {
       test: /Missing script:\s*["']?([^\s"']+)/i,
       title: 'npm script is missing',
-      cause: 'The requested script name is not defined in package.json under scripts.',
+      cause: 'The requested script is not defined in package.json.',
       actions: [
-        'Open package.json and inspect the scripts section.',
-        'Run npm run to list defined scripts.',
-        'Add the intended script only after confirming its command.'
+        'Inspect the scripts section in package.json.',
+        'Run npm run to list available scripts.',
+        'Define the intended script after checking its command.'
       ]
     },
     {
@@ -167,29 +305,29 @@ function diagnose(errorText) {
       title: 'JavaScript syntax error',
       cause: 'Node.js could not parse a JavaScript file.',
       actions: [
-        'Open the file and line reported in the stack trace.',
-        'Check nearby brackets, quotes, commas, and syntax.',
-        'Run the command again after correcting the syntax.'
+        'Open the file and line mentioned in the error.',
+        'Check brackets, quotes, commas and syntax.',
+        'Run the command again after correction.'
       ]
     },
     {
       test: /ERR_OSSL_EVP_UNSUPPORTED|digital envelope routines::unsupported/i,
       title: 'Node/OpenSSL compatibility error',
-      cause: 'A build tool or dependency may be incompatible with the current Node.js/OpenSSL version.',
+      cause: 'A build tool may be incompatible with the current Node.js/OpenSSL version.',
       actions: [
         'Check Node.js and build tool versions.',
-        'Prefer upgrading the affected build tool and dependencies.',
-        'Avoid permanent legacy OpenSSL workarounds.'
+        'Prefer upgrading affected dependencies.',
+        'Avoid permanent legacy workarounds.'
       ]
     },
     {
       test: /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|network timeout|network error/i,
       title: 'Network or registry connection error',
-      cause: 'The process could not reliably reach the requested host or package registry.',
+      cause: 'The process could not reach the requested host or package registry.',
       actions: [
-        'Check the registry URL and network connection.',
-        'If using a proxy or private registry, verify its configuration.',
-        'Retry after confirming the service is reachable.'
+        'Check network connectivity and registry URL.',
+        'Verify proxy or private registry settings.',
+        'Retry after confirming service availability.'
       ]
     }
   ];
@@ -200,22 +338,19 @@ function diagnose(errorText) {
     return {
       ...match,
       confidence: 'medium',
-      note: 'Pattern-based diagnosis: confirm the cause against the full log and project configuration.'
+      note: 'Pattern-based diagnosis. Confirm against the complete log.'
     };
   }
 
-  const stackLine = text.split(/\r?\n/).find(line => /^\s*at\s/.test(line));
-
   return {
     title: 'Unclassified Node.js/npm error',
-    cause: 'The current rule set did not find a reliable match.',
+    cause: 'The current rules did not find a reliable match.',
     actions: [
       'Read the first error message above the stack trace.',
-      'Check the file path, line number, Node.js version, and command.',
-      'Share the complete error log and package.json for a more specific diagnosis.'
+      'Check the file path, Node.js version and command.',
+      'Share the complete log for deeper diagnosis.'
     ],
-    confidence: 'low',
-    ...(stackLine ? { clue: `Stack trace clue: ${stackLine.trim()}` } : {})
+    confidence: 'low'
   };
 }
 
@@ -226,14 +361,13 @@ function printDiagnosis(result) {
   console.log(`CONFIDENCE: ${result.confidence.toUpperCase()}`);
 
   if (result.note) console.log(`NOTE: ${result.note}`);
-  if (result.clue) console.log(result.clue);
 
   console.log('\nSUGGESTED NEXT STEPS:');
   result.actions.forEach((action, index) => {
     console.log(`  ${index + 1}. ${action}`);
   });
 
-  console.log('\nSafety: Doctor only analyzes text. It does not edit files or run suggested commands.');
+  console.log('\nSafety: Doctor analyzes text only. It does not automatically repair files.');
 }
 
 function readDoctorInput(doctorArgs) {
@@ -243,10 +377,8 @@ function readDoctorInput(doctorArgs) {
   }
 
   if (doctorArgs[0] && doctorArgs[0] !== '-') {
-    const file = path.resolve(doctorArgs[0]);
-
     try {
-      printDiagnosis(diagnose(fs.readFileSync(file, 'utf8')));
+      printDiagnosis(diagnose(fs.readFileSync(path.resolve(doctorArgs[0]), 'utf8')));
     } catch (error) {
       console.error(`Could not read log file: ${error.message}`);
       process.exitCode = 1;
@@ -281,12 +413,17 @@ switch (command) {
     environmentDoctor();
     break;
 
+  case 'health':
+    projectHealth();
+    break;
+
   case 'doctor':
     readDoctorInput(args.slice(1));
     break;
 
   case 'init': {
     const name = args[1];
+
     if (!name) {
       console.error('Usage: siddhi init <project-name>');
       process.exitCode = 1;
@@ -294,6 +431,7 @@ switch (command) {
     }
 
     const dir = path.resolve(name);
+
     if (fs.existsSync(dir)) {
       console.error(`Folder already exists: ${dir}`);
       process.exitCode = 1;
@@ -310,7 +448,7 @@ switch (command) {
       scripts: { start: 'node index.js' }
     };
 
-    fs.writeFileSync(path.join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
     fs.writeFileSync(path.join(dir, 'index.js'), 'console.log("Welcome to your Siddhi project!");\n');
 
     console.log(`Created project: ${name}`);
