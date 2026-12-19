@@ -1,24 +1,28 @@
+
 {
   "name": "siddhi-devtools",
-  "version": "0.5.0",
-  "description": "Developer package management tools with Node.js/npm error diagnosis by Siddhi Enterprises",
+  "version": "1.0.0",
+  "description": "DevMate - Developer Problem Resolution Platform by Siddhi Enterprises",
   "main": "bin/siddhi.js",
   "bin": {
     "siddhi": "bin/siddhi.js"
   },
   "scripts": {
-    "start": "node bin/siddhi.js",
+    "start": "node server.js",
+    "cli": "node bin/siddhi.js",
     "test": "node test/doctor.test.js"
   },
   "keywords": [
-    "siddhi",
+    "devmate",
     "developer-tools",
-    "package-manager",
-    "cli",
     "nodejs",
     "npm",
-    "error-diagnosis"
+    "error-diagnosis",
+    "build-doctor"
   ],
   "author": "Siddhi Enterprises",
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
 }
