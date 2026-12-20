@@ -35,6 +35,10 @@ label{font-size:13px;color:var(--muted)}
 .muted{color:var(--muted)}.good{color:var(--green)}.bad{color:var(--red)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080f1d;padding:13px;border-radius:8px;color:#d9e6ff;font-size:12px}
 .score{font-size:38px;font-weight:800;color:var(--green)}
+ .action-row{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
+ .action-row button{flex:1;min-width:145px}
+ .danger{background:#9f3948}.secondary{background:#344765}
+ .codearea{min-height:150px;font-family:Consolas,monospace}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .metric{background:var(--panel2);padding:16px;border-radius:10px}
 .metric strong{display:block;font-size:23px;margin-top:7px}
@@ -109,11 +113,25 @@ small{color:var(--muted)}
    <button id="localDiagnoseBtn" onclick="diagnoseLocalProject()">Diagnose Local Project</button>
    <div id="localDiagnosisResult" class="result"></div>
   </div>
+  <div class="card" id="smartFixPanel">
+   <h2>Smart Fix Engine</h2>
+   <p>Prepare a file change, inspect the preview, explicitly approve it, then apply and verify. Rollback is available after a successful apply.</p>
+   <label for="smartFixChanges">Proposed changes (JSON array)</label>
+   <textarea id="smartFixChanges" class="codearea" spellcheck="false" placeholder='[{"path":"example.txt","content":"New file content"}]'></textarea>
+   <div class="action-row">
+    <button id="smartFixPreviewBtn" onclick="previewSmartFix()">1. Preview Changes</button>
+    <button id="smartFixApproveBtn" class="secondary" onclick="approveSmartFix()" disabled>2. Approve Preview</button>
+    <button id="smartFixApplyBtn" onclick="applySmartFix()" disabled>3. Apply &amp; Verify</button>
+    <button id="smartFixRollbackBtn" class="danger" onclick="rollbackSmartFix()" disabled>Rollback</button>
+   </div>
+   <div id="smartFixResult" class="result" aria-live="polite"></div>
+   <p><small><b>Safety:</b> Preview does not change files. Apply is a separate action and requires approval. Only use changes you have reviewed.</small></p>
+  </div>
  </div>
 </section>
 </main>
 
-<footer>DevMate v1.8.4 · Static diagnosis and recommendations · © Siddhi Enterprises</footer>
+<footer>DevMate v1.8.5 · Smart Fix Engine · © Siddhi Enterprises</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -383,6 +401,107 @@ async function diagnoseLocalProject() {
   btn.textContent = 'Diagnose Local Project';
  }
 }
+
+// Smart Fix Engine state is kept only in this browser page.
+let smartFixPreviewId = null;
+let smartFixTransactionId = null;
+let smartFixApproved = false;
+
+function setSmartFixButtons() {
+ $('smartFixApproveBtn').disabled = !smartFixPreviewId || smartFixApproved;
+ $('smartFixApplyBtn').disabled = !smartFixPreviewId || !smartFixApproved;
+ $('smartFixRollbackBtn').disabled = !smartFixTransactionId;
+}
+
+function smartFixAuth() {
+ const url = $('agentUrl').value.trim().replace(/\/+$/,'');
+ const token = $('agentToken').value.trim();
+ if (!url || !token) throw new Error('Connect Local Agent first.');
+ return {url, headers:{'Authorization':'Bearer ' + token,'Content-Type':'application/json'}};
+}
+
+async function smartFixRequest(path, payload) {
+ const cfg = smartFixAuth();
+ const response = await fetch(cfg.url + path, {
+  method:'POST', headers:cfg.headers, body:JSON.stringify(payload)
+ });
+ const data = await response.json().catch(() => ({}));
+ if (!response.ok) throw new Error(data.error || data.message || ('Request failed: ' + response.status));
+ if (data.error) throw new Error(data.error);
+ return data;
+}
+
+function showSmartFixResult(title, data, good=true) {
+ $('smartFixResult').innerHTML =
+  '<div class="card ' + (good ? 'good' : 'bad') + '"><h2>' + escapeHtml(title) +
+  '</h2><pre>' + escapeHtml(JSON.stringify(data, null, 2)) + '</pre></div>';
+}
+
+async function previewSmartFix() {
+ const projectPath = $('localProjectPath').value.trim();
+ if (!projectPath) return alert('Enter your Project Folder Path first.');
+ let changes;
+ try {
+  changes = JSON.parse($('smartFixChanges').value);
+  if (!Array.isArray(changes) || changes.length === 0) throw new Error('Enter a non-empty JSON array of changes.');
+  if (!changes.every(c => c && typeof c.path === 'string' && typeof c.content === 'string')) {
+   throw new Error('Each change must contain string fields: path and content.');
+  }
+ } catch(e) { return alert('Invalid proposed changes: ' + e.message); }
+ const btn = $('smartFixPreviewBtn');
+ btn.disabled = true;
+ $('smartFixResult').innerHTML = '<p>Preparing preview...</p>';
+ smartFixPreviewId = null; smartFixTransactionId = null; smartFixApproved = false;
+ setSmartFixButtons();
+ try {
+  const data = await smartFixRequest('/api/smart-fix/preview', {projectPath, changes});
+  smartFixPreviewId = data.previewId || data.preview_id || (data.preview && (data.preview.previewId || data.preview.id)) || data.id || null;
+  if (!smartFixPreviewId) {
+   showSmartFixResult('Preview response received, but no preview ID was found. Check the response and agent API contract.', data, false);
+   return;
+  }
+  showSmartFixResult('Preview ready — review before approval', data, true);
+ } catch(e) { showSmartFixResult('Preview failed', {error:e.message}, false); }
+ finally { btn.disabled = false; setSmartFixButtons(); }
+}
+
+async function approveSmartFix() {
+ if (!smartFixPreviewId) return alert('Create a preview first.');
+ if (!confirm('Have you reviewed the proposed file changes and want to approve this preview?')) return;
+ $('smartFixApproveBtn').disabled = true;
+ try {
+  const data = await smartFixRequest('/api/smart-fix/approve', {previewId:smartFixPreviewId, approved:true});
+  smartFixApproved = true;
+  showSmartFixResult('Approval recorded. Apply is still a separate action.', data, true);
+ } catch(e) { showSmartFixResult('Approval failed', {error:e.message}, false); }
+ finally { setSmartFixButtons(); }
+}
+
+async function applySmartFix() {
+ if (!smartFixPreviewId || !smartFixApproved) return alert('Preview and approval are required before applying.');
+ if (!confirm('Apply the approved changes to the selected project folder?')) return;
+ $('smartFixApplyBtn').disabled = true;
+ try {
+  const data = await smartFixRequest('/api/smart-fix/apply', {previewId:smartFixPreviewId});
+  smartFixTransactionId = data.transactionId || data.transaction_id || (data.transaction && (data.transaction.transactionId || data.transaction.id)) || null;
+  showSmartFixResult('Apply response received — verify the reported status and files.', data, true);
+  if (!smartFixTransactionId) $('smartFixResult').innerHTML += '<p class="medium">No transaction ID found; rollback cannot be enabled until the API response is checked.</p>';
+ } catch(e) { showSmartFixResult('Apply failed', {error:e.message}, false); }
+ finally { setSmartFixButtons(); }
+}
+
+async function rollbackSmartFix() {
+ if (!smartFixTransactionId) return alert('No successful apply transaction is available to roll back.');
+ if (!confirm('Rollback the changes from the recorded transaction?')) return;
+ $('smartFixRollbackBtn').disabled = true;
+ try {
+  const data = await smartFixRequest('/api/smart-fix/rollback', {transactionId:smartFixTransactionId, approved:true});
+  showSmartFixResult('Rollback response received — check restored files and status.', data, true);
+  smartFixTransactionId = null;
+ } catch(e) { showSmartFixResult('Rollback failed', {error:e.message}, false); }
+ finally { setSmartFixButtons(); }
+}
+
 </script>
 </body>
 </html>
