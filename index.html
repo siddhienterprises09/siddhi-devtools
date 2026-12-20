@@ -73,7 +73,7 @@ small{color:var(--muted)}
   <textarea id="errorLog" placeholder="Paste your complete error log here..."></textarea>
   <div class="row">
    <button id="diagnoseBtn" onclick="diagnose()">Analyze Error</button>
-   <button class="tab" onclick="document.getElementById('errorLog').value=''">Clear</button>
+   <button class="tab" onclick="$('errorLog').value=''">Clear</button>
   </div>
   <div id="doctorResult" class="result"></div>
  </div>
@@ -101,7 +101,6 @@ small{color:var(--muted)}
   <button onclick="connectAgent()">Connect Agent</button>
   <div id="agentResult" class="result"></div>
   <p><small>Keep your token private. Do not paste it into GitHub or share it publicly.</small></p>
-
   <div class="card">
    <h2>Smart Project Diagnosis</h2>
    <p>Read-only inspection of your local project. No commands are executed and no files are changed.</p>
@@ -114,7 +113,7 @@ small{color:var(--muted)}
 </section>
 </main>
 
-<footer>DevMate v1.8.3 · Static diagnosis and recommendations · © Siddhi Enterprises</footer>
+<footer>DevMate v1.8.4 · Static diagnosis and recommendations · © Siddhi Enterprises</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -127,6 +126,12 @@ document.querySelectorAll('.tab[data-tab]').forEach(button => {
   button.classList.add('active');
  });
 });
+
+function escapeHtml(value) {
+ return String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+ }[char]));
+}
 
 async function api(url, options={}) {
  const response = await fetch(url, options);
@@ -148,12 +153,10 @@ checkServer();
 async function diagnose() {
  const log = $('errorLog').value.trim();
  if (!log) return alert('Please paste an error log first.');
-
  const btn = $('diagnoseBtn');
  btn.disabled = true;
  btn.textContent = 'Analyzing...';
  $('doctorResult').innerHTML = '<p>Analyzing diagnostic log...</p>';
-
  try {
   const data = await api('/api/diagnose', {
    method:'POST',
@@ -173,58 +176,44 @@ function renderDiagnosis(data) {
  const matches = data.matches || [];
  const recs = data.fixRecommendations || data.recommendations || [];
  const details = data.details || {};
-
- let html = `
- <div class="card">
-  <span class="pill">DIAGNOSIS</span>
-  <h2 style="margin-top:12px">${escapeHtml(data.title || 'Analysis complete')}</h2>
-  <p>${escapeHtml(data.cause || '')}</p>
-  <div class="grid">
-   <div class="metric"><small>Confidence</small><strong>${escapeHtml(data.confidence || 'Unknown')}</strong></div>
-   <div class="metric"><small>Risk level</small><strong class="${riskClass(data.risk)}">${escapeHtml(data.risk || 'Unknown')}</strong></div>
-   <div class="metric"><small>Detected matches</small><strong>${matches.length}</strong></div>
-  </div>
-  <h3>Recommended next step</h3>
-  <p>${escapeHtml(data.nextStep || 'Review the supplied log.')}</p>
-  ${data.suggestedCommand ? '<h3>Suggested inspection command</h3><pre>' + escapeHtml(data.suggestedCommand) + '</pre>' : ''}
-  <small>A suggested command is for your review. DevMate does not execute it.</small>
+ let html = `<div class="card">
+ <span class="pill">DIAGNOSIS</span>
+ <h2 style="margin-top:12px">${escapeHtml(data.title || 'Analysis complete')}</h2>
+ <p>${escapeHtml(data.cause || '')}</p>
+ <div class="grid">
+ <div class="metric"><small>Confidence</small><strong>${escapeHtml(data.confidence || 'Unknown')}</strong></div>
+ <div class="metric"><small>Risk level</small><strong class="${riskClass(data.risk)}">${escapeHtml(data.risk || 'Unknown')}</strong></div>
+ <div class="metric"><small>Detected matches</small><strong>${matches.length}</strong></div>
+ </div>
+ <h3>Recommended next step</h3>
+ <p>${escapeHtml(data.nextStep || 'Review the supplied log.')}</p>
+ ${data.suggestedCommand ? '<h3>Suggested inspection command</h3><pre>' + escapeHtml(data.suggestedCommand) + '</pre>' : ''}
+ <small>A suggested command is for your review. DevMate does not execute it.</small>
  </div>`;
-
  if (data.file || data.line) {
   html += `<div class="card"><h2>Affected location</h2>
-   <p>File: ${escapeHtml(data.file || 'Not identified')}</p>
-   <p>Line: ${escapeHtml(data.line || 'Not identified')} · Column: ${escapeHtml(data.column || 'Not identified')}</p>
-  </div>`;
+  <p>File: ${escapeHtml(data.file || 'Not identified')}</p>
+  <p>Line: ${escapeHtml(data.line || 'Not identified')} · Column: ${escapeHtml(data.column || 'Not identified')}</p></div>`;
  }
-
  html += '<h2>Fix Recommendations (' + recs.length + ')</h2>';
-
- if (!recs.length) {
-  html += '<div class="card"><p>No structured recommendation is available for this error pattern yet. Review the full log and affected project files.</p></div>';
- }
-
+ if (!recs.length) html += '<div class="card"><p>No structured recommendation is available yet.</p></div>';
  recs.forEach(rec => {
   html += `<div class="card">
-   <span class="pill">RECOMMENDATION</span>
-   <h2 style="margin-top:12px">${escapeHtml(rec.title || 'Suggested review')}</h2>
-   <p>${escapeHtml(rec.description || rec.recommendation || '')}</p>
-   <p><b>Risk:</b> <span class="${riskClass(rec.risk)}">${escapeHtml(rec.risk || 'Unknown')}</span></p>
-   <p><b>Affected file:</b> ${escapeHtml(rec.affectedFile || 'Not identified')}</p>
-   <p><b>Affected line:</b> ${escapeHtml(rec.affectedLine || 'Not identified')}</p>
-   <p><b>Approval required:</b> ${rec.requiresApproval ? 'Yes' : 'No'}</p>
-   <h3>Before</h3><pre>${escapeHtml(rec.before || 'Not available')}</pre>
-   <h3>After / suggested direction</h3><pre>${escapeHtml(rec.after || 'Not available')}</pre>
-   <h3>Suggested steps</h3>
-   <ol>${(rec.steps || []).map(s => '<li>' + escapeHtml(s) + '</li>').join('')}</ol>
-   <small>Recommendation only. No project file has been changed or verified.</small>
-  </div>`;
+  <span class="pill">RECOMMENDATION</span>
+  <h2 style="margin-top:12px">${escapeHtml(rec.title || 'Suggested review')}</h2>
+  <p>${escapeHtml(rec.description || rec.recommendation || '')}</p>
+  <p><b>Risk:</b> <span class="${riskClass(rec.risk)}">${escapeHtml(rec.risk || 'Unknown')}</span></p>
+  <p><b>Affected file:</b> ${escapeHtml(rec.affectedFile || 'Not identified')}</p>
+  <p><b>Affected line:</b> ${escapeHtml(rec.affectedLine || 'Not identified')}</p>
+  <p><b>Approval required:</b> ${rec.requiresApproval ? 'Yes' : 'No'}</p>
+  <h3>Before</h3><pre>${escapeHtml(rec.before || 'Not available')}</pre>
+  <h3>After / suggested direction</h3><pre>${escapeHtml(rec.after || 'Not available')}</pre>
+  <h3>Suggested steps</h3><ol>${(rec.steps || []).map(s => '<li>' + escapeHtml(s) + '</li>').join('')}</ol>
+  <small>Recommendation only. No project file has been changed or verified.</small></div>`;
  });
-
- if (details.relevantLines && details.relevantLines.length) {
-  html += '<div class="card"><h2>Relevant log lines</h2><pre>' +
-   escapeHtml(details.relevantLines.join('\n')) + '</pre></div>';
+ if (details.relevantLines?.length) {
+  html += '<div class="card"><h2>Relevant log lines</h2><pre>' + escapeHtml(details.relevantLines.join('\n')) + '</pre></div>';
  }
-
  html += '<p><small>' + escapeHtml(data.disclaimer || 'Review recommendations before making changes.') + '</small></p>';
  $('doctorResult').innerHTML = html;
 }
@@ -241,12 +230,10 @@ async function scanProject() {
  const file = $('zipFile').files[0];
  if (!file) return alert('Please select a ZIP file.');
  if (file.size > 5 * 1024 * 1024) return alert('ZIP must be 5MB or smaller.');
-
  const btn = $('scanBtn');
  btn.disabled = true;
  btn.textContent = 'Scanning...';
  $('scanResult').innerHTML = '<p>Inspecting project files...</p>';
-
  try {
   const base64 = await fileToBase64(file);
   const data = await api('/api/scan', {
@@ -277,44 +264,31 @@ function renderScan(data) {
  const diagnosis = data.diagnosis || {};
  const findings = diagnosis.findings || [];
  const recs = data.fixRecommendations || diagnosis.fixRecommendations || diagnosis.recommendations || [];
-
  let html = `<div class="card">
-  <span class="pill">PROJECT REPORT</span>
-  <h2 style="margin-top:12px">${escapeHtml(project.name || 'Unknown Project')}</h2>
-  <div class="grid">
-   <div class="metric"><small>Health score</small><div class="score">${escapeHtml(diagnosis.score ?? '—')}</div></div>
-   <div class="metric"><small>Status</small><strong>${escapeHtml(diagnosis.status || 'Unknown')}</strong></div>
-   <div class="metric"><small>Framework</small><strong>${escapeHtml(project.framework || 'Unknown')}</strong></div>
-   <div class="metric"><small>Files / Dependencies</small><strong>${escapeHtml(project.fileCount ?? 0)} / ${escapeHtml(project.dependencyCount ?? 0)}</strong></div>
-  </div>
-  <p>Version: ${escapeHtml(project.version || 'Unknown')} · Package manager: ${escapeHtml(project.packageManager || 'Unknown')}</p>
+ <span class="pill">PROJECT REPORT</span>
+ <h2 style="margin-top:12px">${escapeHtml(project.name || 'Unknown Project')}</h2>
+ <div class="grid">
+ <div class="metric"><small>Health score</small><div class="score">${escapeHtml(diagnosis.score ?? '—')}</div></div>
+ <div class="metric"><small>Status</small><strong>${escapeHtml(diagnosis.status || 'Unknown')}</strong></div>
+ <div class="metric"><small>Framework</small><strong>${escapeHtml(project.framework || 'Unknown')}</strong></div>
+ <div class="metric"><small>Files / Dependencies</small><strong>${escapeHtml(project.fileCount ?? 0)} / ${escapeHtml(project.dependencyCount ?? 0)}</strong></div>
  </div>
+ <p>Version: ${escapeHtml(project.version || 'Unknown')} · Package manager: ${escapeHtml(project.packageManager || 'Unknown')}</p></div>
  <h2>Findings (${findings.length})</h2>`;
-
  if (!findings.length) html += '<div class="card good">No supported findings detected by the static scanner.</div>';
-
  findings.forEach(f => {
-  html += `<div class="card">
-   <span class="pill">${escapeHtml(f.severity || 'info')}</span>
-   <h2 style="margin-top:10px">${escapeHtml(f.title || f.id)}</h2>
-   <p>${escapeHtml(f.description || '')}</p>
-   <small>File: ${escapeHtml(f.file || 'Not identified')}</small>
-  </div>`;
+  html += `<div class="card"><span class="pill">${escapeHtml(f.severity || 'info')}</span>
+  <h2 style="margin-top:10px">${escapeHtml(f.title || f.id)}</h2>
+  <p>${escapeHtml(f.description || '')}</p><small>File: ${escapeHtml(f.file || 'Not identified')}</small></div>`;
  });
-
  html += '<h2>Recommended actions (' + recs.length + ')</h2>';
  recs.forEach(r => {
-  html += `<div class="card">
-   <h2>${escapeHtml(r.title || 'Recommendation')}</h2>
-   <p>${escapeHtml(r.description || r.recommendation || '')}</p>
-   <p>Risk: <span class="${riskClass(r.risk)}">${escapeHtml(r.risk || 'Unknown')}</span></p>
-   <p>Affected file: ${escapeHtml(r.affectedFile || 'Not identified')}</p>
-   <p>Before: ${escapeHtml(r.before || 'Not available')}</p>
-   <p>After: ${escapeHtml(r.after || 'Not available')}</p>
-   <small>Manual review and approval required.</small>
-  </div>`;
+  html += `<div class="card"><h2>${escapeHtml(r.title || 'Recommendation')}</h2>
+  <p>${escapeHtml(r.description || r.recommendation || '')}</p>
+  <p>Risk: <span class="${riskClass(r.risk)}">${escapeHtml(r.risk || 'Unknown')}</span></p>
+  <p>Affected file: ${escapeHtml(r.affectedFile || 'Not identified')}</p>
+  <small>Manual review and approval required.</small></div>`;
  });
-
  html += '<p><small>' + escapeHtml(data.disclaimer || diagnosis.disclaimer || '') + '</small></p>';
  $('scanResult').innerHTML = html;
 }
@@ -322,41 +296,39 @@ function renderScan(data) {
 async function connectAgent() {
  const url = $('agentUrl').value.trim().replace(/\/+$/,'');
  const token = $('agentToken').value.trim();
- const projectPath = $('localProjectPath').value.trim();
  if (!url || !token) return alert('Enter the agent URL and token.');
-
  $('agentResult').innerHTML = '<p>Connecting...</p>';
-
  try {
   const response = await fetch(url + '/api/health', {
    headers:{'Authorization':'Bearer ' + token}
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Agent connection failed.');
-
   $('agentResult').innerHTML = `<div class="card good">
-   <h2>Local Agent Connected</h2>
-   <p>Service: ${escapeHtml(data.service || 'DevMate Local Agent')}</p>
-   <p>Version: ${escapeHtml(data.version || 'Unknown')}</p>
-   <p>Status: ${escapeHtml(data.status || 'Connected')}</p>
-  </div>`;
+  <h2>Local Agent Connected</h2>
+  <p>Service: ${escapeHtml(data.service || 'DevMate Local Agent')}</p>
+  <p>Version: ${escapeHtml(data.version || 'Unknown')}</p>
+  <p>Status: ${escapeHtml(data.status || 'Connected')}</p></div>`;
  } catch(e) {
-  $('agentResult').innerHTML = `<div class="card bad">
-   <h2>Connection failed</h2><p>${escapeHtml(e.message)}</p>
-   <p>Check that the local agent is running, the token is current and browser local-network access is allowed.</p>
-  </div>`;
+  $('agentResult').innerHTML = `<div class="card bad"><h2>Connection failed</h2>
+  <p>${escapeHtml(e.message)}</p><p>Check that the local agent is running, the token is current and browser local-network access is allowed.</p></div>`;
  }
 }
 
-
 async function diagnoseLocalProject() {
- const url = $('agentUrl').value.trim().replace(/\/+$/, '');
+ const url = $('agentUrl').value.trim().replace(/\/+$/,'');
  const token = $('agentToken').value.trim();
+ const projectPath = $('localProjectPath').value.trim();
  const btn = $('localDiagnoseBtn');
  const output = $('localDiagnosisResult');
 
- if (!url || !token || !projectPath) {
-  alert('Enter the Agent URL and access token first.');
+ if (!url || !token) {
+  alert('Connect Local Agent first.');
+  return;
+ }
+ if (!projectPath) {
+  alert('Enter your Project Folder Path.');
+  $('localProjectPath').focus();
   return;
  }
 
@@ -366,67 +338,50 @@ async function diagnoseLocalProject() {
 
  try {
   const response = await fetch(url + '/api/diagnose', {
-   method: 'POST',
-   headers: {
-    'Authorization': 'Bearer ' + token,
-    'Content-Type': 'application/json'
+   method:'POST',
+   headers:{
+    'Authorization':'Bearer ' + token,
+    'Content-Type':'application/json'
    },
-   body: JSON.stringify({ projectPath })
+   body:JSON.stringify({projectPath})
   });
-
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Diagnosis failed: ' + response.status);
 
-  const findings = data.findings || data.diagnosis?.findings || [];
+  const findings = data.findings || [];
+  const recommendations = data.recommendations || [];
   const project = data.project || {};
-  const recommendations = data.recommendations || data.fixRecommendations || [];
 
-  let result = '<div class="card good"><h2>Diagnosis Complete</h2>';
-  result += '<p>Project: ' + escapeHtml(project.name || data.projectName || 'Local project') + '</p>';
-  result += '<p>Framework: ' + escapeHtml(project.framework || data.framework || 'Not detected') + '</p>';
-  result += '<p>Files scanned: ' + escapeHtml(data.scannedFiles ?? data.filesScanned ?? 'Not reported') + '</p>';
-  result += '<p>Mode: Read-only inspection</p></div>';
+  let html = `<div class="card good"><h2>Diagnosis Complete</h2>
+  <p>Project: ${escapeHtml(project.name || project.root || 'Local project')}</p>
+  <p>Files scanned: ${escapeHtml(data.scannedFiles ?? 'Not reported')}</p>
+  <p>Mode: ${escapeHtml(data.mode || 'Read-only')}</p></div>`;
 
-  result += '<h2>Findings (' + findings.length + ')</h2>';
-
-  if (!findings.length) {
-   result += '<div class="card">No supported findings were returned by the agent.</div>';
-  }
+  html += '<h2>Findings (' + findings.length + ')</h2>';
+  if (!findings.length) html += '<div class="card">No supported findings returned.</div>';
 
   findings.forEach(f => {
-   result += '<div class="card">';
-   result += '<span class="pill">' + escapeHtml(f.severity || f.level || 'INFO') + '</span>';
-   result += '<h2>' + escapeHtml(f.title || f.id || 'Finding') + '</h2>';
-   result += '<p>' + escapeHtml(f.description || f.message || '') + '</p>';
-   result += '<p><b>File:</b> ' + escapeHtml(f.file || 'Not identified') + '</p>';
-   if (f.evidence) result += '<p><b>Evidence:</b> ' + escapeHtml(f.evidence) + '</p>';
-   if (f.recommendation) result += '<p><b>Recommendation:</b> ' + escapeHtml(f.recommendation) + '</p>';
-   result += '</div>';
+   html += `<div class="card"><span class="pill">${escapeHtml(f.severity || f.level || 'INFO')}</span>
+   <h2>${escapeHtml(f.title || f.id || 'Finding')}</h2>
+   <p>${escapeHtml(f.description || f.message || '')}</p>
+   <p><b>File:</b> ${escapeHtml(f.file || 'Not identified')}</p>
+   </div>`;
   });
 
-  if (recommendations.length) {
-   result += '<h2>Recommendations</h2>';
-   recommendations.forEach(r => {
-    result += '<div class="card"><h2>' + escapeHtml(r.title || 'Suggested action') + '</h2>';
-    result += '<p>' + escapeHtml(r.description || r.recommendation || '') + '</p></div>';
-   });
-  }
+  html += '<h2>Recommendations (' + recommendations.length + ')</h2>';
+  recommendations.forEach(r => {
+   html += `<div class="card"><h2>${escapeHtml(r.title || 'Recommendation')}</h2>
+   <p>${escapeHtml(r.description || r.recommendation || '')}</p></div>`;
+  });
 
-  result += '<p><small>Diagnosis only. No project files were modified and no project commands were executed.</small></p>';
-  output.innerHTML = result;
-
- } catch (e) {
+  html += '<p><small>Read-only diagnosis. No project commands executed and no files modified.</small></p>';
+  output.innerHTML = html;
+ } catch(e) {
   output.innerHTML = '<div class="card bad"><h2>Diagnosis failed</h2><p>' + escapeHtml(e.message) + '</p></div>';
  } finally {
   btn.disabled = false;
   btn.textContent = 'Diagnose Local Project';
  }
-}
-
-function escapeHtml(value) {
- return String(value ?? '').replace(/[&<>"']/g, char => ({
-  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
- }[char]));
 }
 </script>
 </body>
