@@ -131,7 +131,7 @@ small{color:var(--muted)}
 </section>
 </main>
 
-<footer>DevMate v1.8.5 · Smart Fix Engine · © Siddhi Enterprises</footer>
+<footer>DevMate v1.8.6 · Diagnosis → Smart Fix · © Siddhi Enterprises</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -383,6 +383,7 @@ async function diagnoseLocalProject() {
    <h2>${escapeHtml(f.title || f.id || 'Finding')}</h2>
    <p>${escapeHtml(f.description || f.message || '')}</p>
    <p><b>File:</b> ${escapeHtml(f.file || 'Not identified')}</p>
+   ${f.file && f.file !== 'Project root' && f.file !== 'Android project' && !String(f.file).includes('\\') && !String(f.file).startsWith('/') ? `<button type="button" class="tab" data-smartfix-file="${escapeHtml(f.file)}" onclick="prepareSmartFixFromDiagnosis(this.dataset.smartfixFile)">Prepare Fix Draft</button>` : ''}
    </div>`;
   });
 
@@ -399,6 +400,27 @@ async function diagnoseLocalProject() {
  } finally {
   btn.disabled = false;
   btn.textContent = 'Diagnose Local Project';
+ }
+}
+
+async function prepareSmartFixFromDiagnosis(relativePath) {
+ const projectPath = $('localProjectPath').value.trim();
+ if (!projectPath) return alert('Enter your Project Folder Path first.');
+ if (!relativePath || relativePath === 'Project root' || relativePath === 'Android project') {
+  return alert('This finding does not identify one specific file.');
+ }
+ const btn = document.activeElement;
+ if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'Loading file...'; }
+ try {
+  const data = await smartFixRequest('/api/smart-fix/read-file', {projectPath, path:relativePath});
+  $('smartFixChanges').value = JSON.stringify([{path:data.path, content:data.content}], null, 2);
+  $('smartFixResult').innerHTML = '<div class="card good"><h2>Fix draft prepared</h2><p>The current file content has been loaded into the editable proposal. No file has been changed.</p><p><b>File:</b> ' + escapeHtml(data.path) + '</p><p>Review and edit the proposed content, then create a preview.</p></div>';
+  $('smartFixPreviewBtn').scrollIntoView({behavior:'smooth', block:'center'});
+  $('smartFixChanges').focus();
+ } catch(e) {
+  showSmartFixResult('Could not prepare fix draft', {error:e.message}, false);
+ } finally {
+  if (btn && btn.tagName === 'BUTTON') { btn.disabled = false; btn.textContent = 'Prepare Fix Draft'; }
  }
 }
 

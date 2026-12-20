@@ -8,377 +8,725 @@ const AdmZip = require('adm-zip');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
+const VERSION = '1.8.0';
 
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_ZIP = 5 * 1024 * 1024;
 const MAX_FILES = 1500;
 const MAX_UNCOMPRESSED = 30 * 1024 * 1024;
+const MAX_FILE_SIZE = 1024 * 1024;
 
+const RATE_LIMIT = 30;
+const RATE_WINDOW = 60 * 1000;
 const requests = new Map();
 
 const RULES = [
   {
-    id: 'npm-dependency-conflict',
-    pattern: /ERESOLVE|unable to resolve dependency tree|peer dep/i,
-    title: 'npm dependency conflict detected',
-    cause: 'Two or more packages require incompatible dependency versions.',
-    nextStep: 'Review package versions and peer dependency requirements.',
+    id: 'npm_dependency_conflict',
+    title: 'npm Dependency Conflict',
+    pattern: /ERESOLVE|unable to resolve dependency tree|peer dep(endency)? conflict/i,
+    cause: 'One or more packages require incompatible dependency versions.',
+    nextStep: 'Inspect the conflicting package versions and peer dependency requirements before changing versions.',
     command: 'npm ls',
-    explanation: 'npm found incompatible dependency requirements.'
+    confidence: 'High',
+    risk: 'high'
   },
   {
-    id: 'missing-script',
-    pattern: /Missing script:/i,
-    title: 'Missing npm script',
+    id: 'missing_npm_script',
+    title: 'Missing npm Script',
+    pattern: /Missing script:\s*['"]?([^'"\r\n]+)|npm ERR! Missing script/i,
     cause: 'The requested script is not defined in package.json.',
-    nextStep: 'Check the scripts section in package.json.',
+    nextStep: 'Check package.json and define the script using the correct command for your project.',
     command: 'npm run',
-    explanation: 'The requested script was not found.'
+    confidence: 'High',
+    risk: 'low'
   },
   {
-    id: 'module-not-found',
-    pattern: /Cannot find module|Module not found|ERR_MODULE_NOT_FOUND/i,
-    title: 'Module not found',
-    cause: 'A required module could not be resolved.',
-    nextStep: 'Check the import path and package installation.',
+    id: 'module_not_found',
+    title: 'Module Not Found',
+    pattern: /Cannot find module\s+['"]([^'"]+)['"]|Module not found:\s*Error:\s*Can't resolve\s+['"]([^'"]+)['"]/i,
+    cause: 'A required module or package could not be resolved.',
+    nextStep: 'Check whether this is a local import or an external package. Verify the path or dependency.',
     command: 'npm ls',
-    explanation: 'The application cannot resolve a referenced module.'
+    confidence: 'High',
+    risk: 'medium'
   },
   {
-    id: 'gradle-build',
-    pattern: /Gradle build failed|Execution failed for task|Could not resolve all files/i,
-    title: 'Android Gradle build failure',
-    cause: 'The Android build encountered a Gradle configuration or dependency error.',
-    nextStep: 'Inspect the first underlying Gradle error.',
-    command: 'gradlew build',
-    explanation: 'Gradle could not complete a build task.'
+    id: 'enoent',
+    title: 'Missing File or Directory',
+    pattern: /ENOENT:\s*no such file or directory/i,
+    cause: 'The application or build process could not find a required file or directory.',
+    nextStep: 'Check the referenced path, filename spelling and whether the file exists.',
+    command: 'dir',
+    confidence: 'Medium',
+    risk: 'medium'
   },
   {
-    id: 'typescript-error',
-    pattern: /TS\d{4}:|TypeScript.*error/i,
-    title: 'TypeScript compilation error',
-    cause: 'A TypeScript compilation or type-checking problem was detected.',
-    nextStep: 'Inspect the reported file and line.',
-    command: 'npx tsc --noEmit',
-    explanation: 'TypeScript reported a compilation problem.'
+    id: 'permission_error',
+    title: 'Permission Error',
+    pattern: /EACCES|EPERM|permission denied/i,
+    cause: 'The process does not have the required file or directory permissions.',
+    nextStep: 'Check file permissions and the account running the process.',
+    command: 'npm config get cache',
+    confidence: 'Medium',
+    risk: 'medium'
   },
   {
-    id: 'git-error',
-    pattern: /fatal:|failed to push|not a git repository/i,
-    title: 'Git operation failed',
-    cause: 'A Git repository operation failed.',
-    nextStep: 'Review repository state and remote configuration.',
+    id: 'expo_mismatch',
+    title: 'Expo Dependency Mismatch',
+    pattern: /Expo SDK|expo install|expected version.*react native|react-native.*expected version/i,
+    cause: 'Expo and one or more related package versions may be incompatible.',
+    nextStep: 'Check the Expo SDK compatibility table and installed package versions before updating.',
+    command: 'npx expo-doctor',
+    confidence: 'Medium',
+    risk: 'high'
+  },
+  {
+    id: 'gradle_build',
+    title: 'Android Gradle Build Error',
+    pattern: /Gradle build failed|Could not resolve all files|Execution failed for task|BUILD FAILED/i,
+    cause: 'The Android build encountered a Gradle task or dependency resolution error.',
+    nextStep: 'Inspect the first underlying Gradle error and verify Android Gradle Plugin, Gradle and JDK compatibility.',
+    command: 'gradlew tasks',
+    confidence: 'Medium',
+    risk: 'high'
+  },
+  {
+    id: 'git_error',
+    title: 'Git Error',
+    pattern: /fatal:\s|error:\s*failed to push|rejected.*non-fast-forward|not a git repository/i,
+    cause: 'Git could not complete the requested repository operation.',
+    nextStep: 'Check repository status, branch and remote configuration before retrying.',
     command: 'git status',
-    explanation: 'The Git operation could not complete.'
+    confidence: 'Medium',
+    risk: 'medium'
+  },
+  {
+    id: 'typescript_error',
+    title: 'TypeScript Error',
+    pattern: /error TS\d{3,5}|Type .* is not assignable to type|Property .* does not exist on type/i,
+    cause: 'A TypeScript type or compilation error was detected.',
+    nextStep: 'Inspect the reported file and line. Correct the type mismatch without suppressing type checking blindly.',
+    command: 'npx tsc --noEmit',
+    confidence: 'High',
+    risk: 'medium'
+  },
+  {
+    id: 'network_error',
+    title: 'Network or Registry Error',
+    pattern: /ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|network request failed/i,
+    cause: 'A network connection or remote service request failed.',
+    nextStep: 'Check network connectivity, registry availability and proxy settings.',
+    command: 'npm ping',
+    confidence: 'Medium',
+    risk: 'low'
+  },
+  {
+    id: 'node_runtime',
+    title: 'Node.js Runtime Error',
+    pattern: /SyntaxError:|ReferenceError:|TypeError:|RangeError:/i,
+    cause: 'A JavaScript runtime error occurred.',
+    nextStep: 'Inspect the stack trace and identify the first application file responsible.',
+    command: 'node --version',
+    confidence: 'Medium',
+    risk: 'medium'
+  },
+  {
+    id: 'yaml_error',
+    title: 'YAML or Workflow Configuration Error',
+    pattern: /YAMLException|Invalid workflow file|mapping values are not allowed|bad indentation/i,
+    cause: 'A YAML or workflow configuration file may contain invalid syntax.',
+    nextStep: 'Check indentation, colons, list formatting and workflow structure.',
+    command: 'git diff',
+    confidence: 'Medium',
+    risk: 'medium'
   }
 ];
 
-function send(res, status, data, type = 'application/json; charset=utf-8') {
+function send(res, status, data) {
   res.writeHead(status, {
-    'Content-Type': type,
-    'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-store'
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
   });
-
-  res.end(
-    type.startsWith('application/json')
-      ? JSON.stringify(data)
-      : data
-  );
+  res.end(JSON.stringify(data));
 }
 
-function rateLimited(ip) {
+function rateLimit(req, res) {
+  const ip = req.socket.remoteAddress || 'unknown';
   const now = Date.now();
-  const entry = requests.get(ip) || { count: 0, start: now };
+  let record = requests.get(ip);
 
-  if (now - entry.start > 60000) {
-    entry.count = 0;
-    entry.start = now;
+  if (!record || now - record.start > RATE_WINDOW) {
+    record = { start: now, count: 0 };
   }
 
-  entry.count++;
-  requests.set(ip, entry);
+  record.count++;
+  requests.set(ip, record);
 
-  return entry.count > 30;
+  if (record.count > RATE_LIMIT) {
+    send(res, 429, {
+      success: false,
+      error: 'Rate limit exceeded. Please try again later.'
+    });
+    return false;
+  }
+
+  return true;
 }
 
-function readBody(req) {
+function readBody(req, res) {
   return new Promise((resolve, reject) => {
     let body = '';
+    let size = 0;
+    let rejected = false;
 
     req.on('data', chunk => {
-      body += chunk;
+      size += chunk.length;
 
-      if (Buffer.byteLength(body) > MAX_BODY) {
-        reject(new Error('Request body exceeds size limit.'));
-        req.destroy();
+      if (size > MAX_BODY) {
+        rejected = true;
+        send(res, 413, {
+          success: false,
+          error: 'Request body exceeds the allowed size.'
+        });
+        reject(new Error('Request body too large'));
+        req.pause();
+        return;
       }
+
+      body += chunk.toString('utf8');
     });
 
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (!rejected) resolve(body);
+    });
+
+    req.on('error', err => {
+      if (!rejected) reject(err);
+    });
   });
+}
+
+function getLineInfo(log) {
+  const patterns = [
+    /(?:at\s+)?([A-Za-z0-9_./\\-]+\.(?:js|jsx|ts|tsx|json|gradle|java)):(\d+):(\d+)/i,
+    /([A-Za-z0-9_./\\-]+\.(?:js|jsx|ts|tsx|json|gradle|java)):(\d+)/i
+  ];
+
+  for (const pattern of patterns) {
+    const match = log.match(pattern);
+
+    if (match) {
+      return {
+        file: match[1],
+        line: Number(match[2]),
+        column: match[3] ? Number(match[3]) : null
+      };
+    }
+  }
+
+  return { file: null, line: null, column: null };
+}
+
+function buildDiagnosticRecommendations(rule, lineInfo) {
+  if (!rule) return [];
+
+  const affectedFile = lineInfo.file || null;
+  const affectedLine = lineInfo.line || null;
+
+  return [{
+    id: 'rec_' + rule.id,
+    findingId: rule.id,
+    title: rule.title,
+    description: rule.nextStep,
+    recommendation: rule.nextStep,
+    affectedFile,
+    affectedLine,
+    risk: rule.risk,
+    actionType: 'manual',
+    before: 'Current project configuration requires inspection.',
+    after: 'Apply a verified change only after reviewing the actual project configuration.',
+    requiresApproval: true,
+    automaticallyApplicable: false,
+    steps: [
+      'Inspect the original error and affected file.',
+      'Verify the relevant package or configuration requirements.',
+      'Review the proposed change before applying it.',
+      'Run the appropriate build or test after the change.'
+    ]
+  }];
 }
 
 function diagnose(log, environment) {
-  const matches = RULES.filter(rule => rule.pattern.test(log));
-  const primary = matches[0];
+  const matches = [];
 
-  const packages = [
-    ...log.matchAll(
-      /(?:Found:|peer\s+\w+|from)\s+(@?[\w./-]+)@(\d+(?:\.\d+)*)/gi
-    )
-  ].map(m => ({
-    name: m[1],
-    version: m[2]
-  }));
+  for (const rule of RULES) {
+    const match = log.match(rule.pattern);
 
-  const location = log.match(
-    /((?:[A-Za-z]:)?[./\\\w @()-]+\.(?:js|jsx|ts|tsx|json)):(\d+):(\d+)/i
+    if (match) {
+      matches.push({
+        id: rule.id,
+        title: rule.title,
+        cause: rule.cause,
+        nextStep: rule.nextStep,
+        suggestedCommand: rule.command,
+        confidence: rule.confidence,
+        risk: rule.risk
+      });
+    }
+  }
+
+  const lineInfo = getLineInfo(log);
+  const primary = matches[0] || null;
+  const recommendations = buildDiagnosticRecommendations(
+    primary ? RULES.find(r => r.id === primary.id) : null,
+    lineInfo
   );
 
-  const relevant = log.split(/\r?\n/)
-    .map(x => x.trim())
-    .filter(x => /error|failed|exception|ERESOLVE|fatal:/i.test(x));
-
-  const details = {
-    packages,
-    package: packages[0]?.name || null,
-    version: packages[0]?.version || null,
-    file: location?.[1] || null,
-    line: location ? Number(location[2]) : null,
-    column: location ? Number(location[3]) : null,
-    errorLine: relevant[0] || ''
-  };
+  const relevantLines = log
+    .split(/\r?\n/)
+    .filter(line => /error|failed|cannot|missing|exception|warning|resolve/i.test(line))
+    .slice(0, 12);
 
   return {
     success: true,
-    id: primary?.id || 'unknown-error',
-    title: primary?.title || 'Error pattern not recognized',
-    cause: primary?.cause || 'No known diagnostic rule matched this error.',
-    nextStep: primary?.nextStep || 'Review the complete error log.',
-    suggestedCommand: primary?.command || 'npm run',
-    explanation: primary?.explanation || 'Rule-based analysis could not identify a known error.',
-    confidence: primary ? 'High' : 'Low',
-    environment,
-    details,
-    relevantError: relevant.slice(0, 10).join('\n'),
-    errorLines: relevant.slice(0, 10),
-    detectedErrors: matches.map(m => ({
-      id: m.id,
-      title: m.title,
-      cause: m.cause,
-      nextStep: m.nextStep,
-      suggestedCommand: m.command
-    })),
-    disclaimer: 'Rule-based suggestion only. DevMate has not changed files or executed commands.'
+    version: VERSION,
+    environment: environment || 'Auto Detect',
+    detected: Boolean(primary),
+    title: primary ? primary.title : 'No Known Error Pattern Detected',
+    cause: primary
+      ? primary.cause
+      : 'The supplied log did not match a currently supported diagnostic pattern.',
+    nextStep: primary
+      ? primary.nextStep
+      : 'Review the complete error message and provide the relevant build or runtime log.',
+    suggestedCommand: primary ? primary.suggestedCommand : null,
+    confidence: primary ? primary.confidence : 'Low',
+    risk: primary ? primary.risk : 'unknown',
+    file: lineInfo.file,
+    line: lineInfo.line,
+    column: lineInfo.column,
+    matches,
+    recommendations,
+    details: {
+      relevantLines,
+      logLength: log.length,
+      staticAnalysis: true
+    },
+    disclaimer: 'DevMate uses rule-based log analysis. Suggestions are not proof that a fix will work. Review changes and verify them in your own environment.'
   };
 }
 
-function addFinding(findings, severity, title, description, recommendation, category) {
-  findings.push({
-    id: category || title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    severity,
+function safeObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+function getDependencies(pkg) {
+  return {
+    ...safeObject(pkg.dependencies),
+    ...safeObject(pkg.devDependencies),
+    ...safeObject(pkg.peerDependencies)
+  };
+}
+
+function findPackageFile(files) {
+  const exact = files.find(f => f === 'package.json');
+  if (exact) return exact;
+
+  return files.find(f => f.endsWith('/package.json')) || null;
+}
+
+function makeFinding(id, title, description, severity, file) {
+  return {
+    id,
     title,
     description,
-    recommendation
-  });
+    severity,
+    file: file || 'package.json'
+  };
+}
+
+function buildProjectRecommendations(findings, pkg, files) {
+  const recommendations = [];
+  const scripts = safeObject(pkg.scripts);
+  const dependencies = getDependencies(pkg);
+  const packageFile = findPackageFile(files) || 'package.json';
+
+  for (const finding of findings) {
+    let risk = 'medium';
+    let before = 'Current configuration requires inspection.';
+    let after = 'Review and apply a suitable change manually.';
+    let steps = [];
+
+    switch (finding.id) {
+      case 'missing_package_json':
+        risk = 'high';
+        before = 'package.json is missing.';
+        after = 'Create a valid package.json using the actual project structure.';
+        steps = [
+          'Identify the project framework and entry point.',
+          'Create the package manifest with verified dependencies.',
+          'Review scripts before installing packages.'
+        ];
+        break;
+
+      case 'missing_name':
+        risk = 'low';
+        before = '"name" field is missing.';
+        after = '"name": "your-project-name"';
+        steps = [
+          'Choose a valid lowercase project name.',
+          'Add the name field to package.json.',
+          'Validate the JSON file.'
+        ];
+        break;
+
+      case 'missing_start_script':
+        risk = 'medium';
+        before = '"start" script is missing.';
+        after = 'Add a start script matching the actual application entry point.';
+        steps = [
+          'Identify the correct application entry point.',
+          'Determine the framework-specific start command.',
+          'Add and verify the script locally.'
+        ];
+        break;
+
+      case 'missing_dev_script':
+        risk = 'medium';
+        before = '"dev" script is missing.';
+        after = 'Add a development script appropriate for the detected framework.';
+        steps = [
+          'Confirm the framework and development server.',
+          'Choose its correct development command.',
+          'Add and verify the script.'
+        ];
+        break;
+
+      case 'missing_test_script':
+        risk = 'medium';
+        before = '"test" script is missing.';
+        after = 'Configure a test script only after selecting a test runner.';
+        steps = [
+          'Identify the test framework, if any.',
+          'Confirm its test command.',
+          'Add the script and run the tests.'
+        ];
+        break;
+
+      case 'react_version_mismatch':
+        risk = 'high';
+        before = 'React and React DOM version ranges differ.';
+        after = 'Use compatible React and React DOM versions supported by the framework.';
+        steps = [
+          'Inspect the framework version.',
+          'Check React and React DOM peer requirements.',
+          'Choose compatible versions before changing dependencies.'
+        ];
+        break;
+
+      case 'expo_missing_react':
+        risk = 'high';
+        before = 'Expo is declared without a React dependency.';
+        after = 'Verify the Expo SDK requirements and add its compatible React dependency.';
+        steps = [
+          'Identify the installed Expo SDK.',
+          'Check its supported React version.',
+          'Review the dependency change before installing.'
+        ];
+        break;
+
+      case 'next_missing_react':
+        risk = 'high';
+        before = 'Next.js is declared without React.';
+        after = 'Verify and declare compatible React dependencies required by the Next.js version.';
+        steps = [
+          'Check the Next.js version.',
+          'Inspect its React peer requirements.',
+          'Review compatible dependency versions.'
+        ];
+        break;
+
+      case 'no_dependencies':
+        risk = 'medium';
+        before = 'No dependencies are declared.';
+        after = 'Declare only the packages required by the actual project.';
+        steps = [
+          'Inspect project imports and framework.',
+          'Identify required external packages.',
+          'Add only verified dependencies.'
+        ];
+        break;
+
+      case 'missing_lockfile':
+        risk = 'medium';
+        before = 'No npm, Yarn or pnpm lockfile was detected.';
+        after = 'Generate a lockfile using the package manager selected for the project.';
+        steps = [
+          'Confirm the intended package manager.',
+          'Review package.json dependencies.',
+          'Generate and commit the corresponding lockfile.'
+        ];
+        break;
+
+      case 'missing_tsconfig':
+        risk = 'medium';
+        before = 'TypeScript dependency is present but tsconfig.json was not detected.';
+        after = 'Create a TypeScript configuration suited to the framework.';
+        steps = [
+          'Identify the framework and build tool.',
+          'Choose compatible TypeScript compiler options.',
+          'Validate the configuration with the project.'
+        ];
+        break;
+    }
+
+    recommendations.push({
+      id: 'rec_' + finding.id,
+      findingId: finding.id,
+      title: finding.title,
+      description: finding.description,
+      recommendation: finding.description,
+      affectedFile: finding.file || packageFile,
+      affectedLine: null,
+      risk,
+      actionType: 'manual',
+      before,
+      after,
+      requiresApproval: true,
+      automaticallyApplicable: false,
+      steps
+    });
+  }
+
+  return recommendations;
 }
 
 function analyzeProject(pkg, files) {
   const findings = [];
-  const recommendations = [];
+  const warnings = [];
+  const infos = [];
 
-  if (!pkg) {
-    addFinding(
-      findings,
+  const packageFile = findPackageFile(files);
+  const validPkg = safeObject(pkg);
+  const dependencies = getDependencies(validPkg);
+  const scripts = safeObject(validPkg.scripts);
+  const deps = safeObject(validPkg.dependencies);
+  const devDeps = safeObject(validPkg.devDependencies);
+
+  if (!packageFile) {
+    findings.push(makeFinding(
+      'missing_package_json',
+      'Missing package.json',
+      'No package.json file was detected.',
       'warning',
-      'package.json not found',
-      'No package.json was found in the uploaded project.',
-      'Check whether the correct project folder was included.',
-      'missing-package-json'
-    );
+      'package.json'
+    ));
+  } else {
+    if (!validPkg.name) {
+      findings.push(makeFinding(
+        'missing_name',
+        'Missing Project Name',
+        'The package.json name field is missing.',
+        'warning',
+        packageFile
+      ));
+    }
 
-    return {
-      findings,
-      recommendations,
-      health: 'Review required',
-      score: 0
-    };
+    if (!scripts.start) {
+      findings.push(makeFinding(
+        'missing_start_script',
+        'Missing Start Script',
+        'No start script was detected in package.json.',
+        'warning',
+        packageFile
+      ));
+    }
+
+    if (!scripts.dev) {
+      findings.push(makeFinding(
+        'missing_dev_script',
+        'Missing Development Script',
+        'No dev script was detected in package.json.',
+        'info',
+        packageFile
+      ));
+    }
+
+    if (!scripts.test) {
+      findings.push(makeFinding(
+        'missing_test_script',
+        'Missing Test Script',
+        'No test script was detected in package.json.',
+        'info',
+        packageFile
+      ));
+    }
+
+    if (deps.react && deps['react-dom'] &&
+        deps.react !== deps['react-dom']) {
+      findings.push(makeFinding(
+        'react_version_mismatch',
+        'React Version Range Difference',
+        'React and React DOM declare different version ranges. This is a review warning, not proof of incompatibility.',
+        'warning',
+        packageFile
+      ));
+    }
+
+    if (dependencies.expo && !dependencies.react) {
+      findings.push(makeFinding(
+        'expo_missing_react',
+        'Expo React Dependency Not Detected',
+        'Expo is declared but React is not listed in dependencies.',
+        'warning',
+        packageFile
+      ));
+    }
+
+    if (dependencies.next && !dependencies.react) {
+      findings.push(makeFinding(
+        'next_missing_react',
+        'Next.js React Dependency Not Detected',
+        'Next.js is declared but React is not listed in dependencies.',
+        'warning',
+        packageFile
+      ));
+    }
+
+    if (Object.keys(dependencies).length === 0) {
+      findings.push(makeFinding(
+        'no_dependencies',
+        'No Dependencies Detected',
+        'No dependencies were found in package.json.',
+        'info',
+        packageFile
+      ));
+    }
+
+    if (dependencies.typescript && !files.some(f =>
+      f === 'tsconfig.json' || f.endsWith('/tsconfig.json')
+    )) {
+      findings.push(makeFinding(
+        'missing_tsconfig',
+        'TypeScript Configuration Not Detected',
+        'TypeScript is listed but tsconfig.json was not found.',
+        'info',
+        'tsconfig.json'
+      ));
+    }
   }
 
-  const deps = {
-    ...(pkg.dependencies || {}),
-    ...(pkg.devDependencies || {})
-  };
-
-  const scripts = pkg.scripts || {};
-
-  if (!pkg.name) {
-    addFinding(
-      findings,
-      'warning',
-      'Project name missing',
-      'package.json does not contain a project name.',
-      'Add a valid project name to package.json.',
-      'missing-project-name'
-    );
-  }
-
-  if (!scripts.start && !scripts.dev) {
-    addFinding(
-      findings,
-      'warning',
-      'Start script missing',
-      'Neither start nor dev script is configured.',
-      'Review the application entry point and define the appropriate start script.',
-      'missing-start-script'
-    );
-  }
-
-  if (!scripts.test) {
-    addFinding(
-      findings,
-      'info',
-      'Test script not configured',
-      'No test script was found in package.json.',
-      'Add a test script after selecting a test framework.',
-      'missing-test-script'
-    );
-  }
-
-  if (deps.react && deps['react-dom'] && deps.react !== deps['react-dom']) {
-    addFinding(
-      findings,
-      'warning',
-      'React version declarations differ',
-      'React and React DOM declare different version ranges.',
-      'Check framework compatibility and align supported versions if required.',
-      'react-version-mismatch'
-    );
-  }
-
-  if (deps.expo && !deps.react) {
-    addFinding(
-      findings,
-      'warning',
-      'React dependency not declared',
-      'Expo project does not directly declare React.',
-      'Check the Expo SDK compatibility requirements for React.',
-      'expo-react-dependency'
-    );
-  }
-
-  if (deps.next && !deps.react) {
-    addFinding(
-      findings,
-      'warning',
-      'React dependency not declared',
-      'Next.js project does not directly declare React.',
-      'Review the Next.js dependency configuration.',
-      'next-react-dependency'
-    );
-  }
-
-  if (Object.keys(deps).length === 0) {
-    addFinding(
-      findings,
-      'info',
-      'No dependencies declared',
-      'No dependencies were found in package.json.',
-      'Confirm whether this project requires external packages.',
-      'no-dependencies'
-    );
-  }
-
-  const hasLock = files.some(name =>
-    /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(name)
+  const hasLockfile = files.some(f =>
+    /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(f)
   );
 
-  if (Object.keys(deps).length > 0 && !hasLock) {
-    addFinding(
-      findings,
+  if (packageFile && Object.keys(dependencies).length > 0 && !hasLockfile) {
+    findings.push(makeFinding(
+      'missing_lockfile',
+      'Lockfile Not Detected',
+      'Dependencies exist but no npm, Yarn or pnpm lockfile was detected.',
       'info',
-      'Lock file not found',
-      'No npm, Yarn or pnpm lock file was detected.',
-      'If this project uses a package manager, generate and commit its lock file.',
-      'missing-lockfile'
-    );
-  }
-
-  const hasTsConfig = files.some(name =>
-    /(^|\/)tsconfig\.json$/.test(name)
-  );
-
-  if (deps.typescript && !hasTsConfig) {
-    addFinding(
-      findings,
-      'info',
-      'TypeScript configuration not found',
-      'TypeScript dependency exists but tsconfig.json was not detected.',
-      'Check whether the project requires a TypeScript configuration.',
-      'missing-tsconfig'
-    );
+      'package-lock.json'
+    ));
   }
 
   for (const finding of findings) {
-    recommendations.push({
-      findingId: finding.id,
-      priority: finding.severity === 'warning' ? 'Review soon' : 'Review',
-      action: finding.recommendation
-    });
+    if (finding.severity === 'warning') warnings.push(finding);
+    else infos.push(finding);
   }
-
-  const warnings = findings.filter(f => f.severity === 'warning').length;
-  const infos = findings.filter(f => f.severity === 'info').length;
 
   const score = Math.max(
     0,
-    100 - warnings * 15 - infos * 5
+    100 - warnings.length * 15 - infos.length * 5
+  );
+
+  let status = 'Healthy';
+  if (score < 50) status = 'Needs Attention';
+  else if (score < 80) status = 'Review Recommended';
+
+  const recommendations = buildProjectRecommendations(
+    findings,
+    validPkg,
+    files
   );
 
   return {
-    findings,
-    recommendations,
     score,
-    health: warnings > 0 ? 'Review required' :
-      infos > 0 ? 'Minor improvements suggested' :
-      'No basic issues detected'
+    status,
+    findings,
+    warnings,
+    infos,
+    recommendations,
+    summary: {
+      totalFindings: findings.length,
+      warnings: warnings.length,
+      informational: infos.length
+    },
+    disclaimer: 'Health score is a heuristic based on static file inspection. It does not represent a successful build, test or runtime verification.'
   };
 }
 
+function detectFramework(pkg) {
+  const deps = getDependencies(pkg);
+
+  if (deps.expo) return 'Expo / React Native';
+  if (deps.next) return 'Next.js';
+  if (deps.react) return 'React';
+  if (deps.vue) return 'Vue';
+  if (deps.angular || deps['@angular/core']) return 'Angular';
+  if (deps.express) return 'Node.js / Express';
+  if (deps.typescript) return 'TypeScript';
+  return 'Node.js / npm';
+}
+
 function scanProject(base64, filename) {
-  if (
-    typeof base64 !== 'string' ||
-    !base64 ||
-    base64.length > Math.ceil(MAX_ZIP * 4 / 3) + 100
-  ) {
-    throw new Error('Invalid ZIP data or ZIP exceeds 5 MB.');
+  if (typeof base64 !== 'string' || !base64.trim()) {
+    throw new Error('A ZIP file is required.');
   }
 
-  const zipBuffer = Buffer.from(base64, 'base64');
-
-  if (zipBuffer.length > MAX_ZIP) {
-    throw new Error('ZIP file exceeds 5 MB.');
+  if (base64.length > Math.ceil(MAX_ZIP * 1.5)) {
+    throw new Error('ZIP file exceeds the 5MB upload limit.');
   }
 
-  if (
-    zipBuffer.length < 4 ||
-    zipBuffer[0] !== 0x50 ||
-    zipBuffer[1] !== 0x4b
-  ) {
-    throw new Error('Uploaded file is not a valid ZIP archive.');
+  const cleaned = base64.replace(/^data:application\/zip;base64,/, '');
+
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) {
+    throw new Error('Invalid ZIP base64 data.');
   }
 
-  const zip = new AdmZip(zipBuffer);
+  const buffer = Buffer.from(cleaned, 'base64');
+
+  if (!buffer.length || buffer.length > MAX_ZIP) {
+    throw new Error('ZIP file exceeds the 5MB upload limit or is empty.');
+  }
+
+  if (buffer.length < 4 ||
+      buffer[0] !== 0x50 ||
+      buffer[1] !== 0x4b) {
+    throw new Error('Invalid ZIP file signature.');
+  }
+
+  let zip;
+
+  try {
+    zip = new AdmZip(buffer);
+  } catch (err) {
+    throw new Error('Unable to read ZIP archive.');
+  }
+
   const entries = zip.getEntries();
 
   if (entries.length > MAX_FILES) {
-    throw new Error('Project contains too many files. Maximum: 1500.');
+    throw new Error('ZIP contains too many files.');
   }
 
   let totalSize = 0;
-  const fileNames = [];
+  const files = [];
+  const contents = new Map();
 
   for (const entry of entries) {
     if (entry.isDirectory) continue;
@@ -387,129 +735,135 @@ function scanProject(base64, filename) {
 
     if (
       name.startsWith('/') ||
-      name.split('/').includes('..') ||
-      /^[a-zA-Z]:/.test(name)
+      /^[A-Za-z]:/.test(name) ||
+      name.split('/').includes('..')
     ) {
-      throw new Error('Unsafe file path detected in ZIP.');
+      throw new Error('ZIP contains an unsafe file path.');
     }
 
-    totalSize += Number(entry.header.size || 0);
+    const size = Number(entry.header.size || 0);
+    totalSize += size;
 
     if (totalSize > MAX_UNCOMPRESSED) {
-      throw new Error('Uncompressed project exceeds 30 MB.');
+      throw new Error('ZIP uncompressed content exceeds the 30MB limit.');
     }
 
-    fileNames.push(name);
-  }
+    files.push(name);
 
-  function findFile(name) {
-    const entry = entries.find(e =>
-      !e.isDirectory &&
-      e.entryName.replace(/\\/g, '/').split('/').pop() === name
-    );
+    if (size > MAX_FILE_SIZE) continue;
 
-    if (!entry) return null;
+    const basename = path.posix.basename(name);
 
-    if (entry.header.size > 1024 * 1024) {
-      throw new Error(name + ' exceeds the 1 MB analysis limit.');
+    if (
+      basename === 'package.json' ||
+      basename === 'tsconfig.json' ||
+      basename === 'app.json' ||
+      basename === 'app.config.js' ||
+      basename === 'vite.config.js' ||
+      basename === 'next.config.js' ||
+      basename === 'webpack.config.js'
+    ) {
+      try {
+        contents.set(name, entry.getData().toString('utf8'));
+      } catch (err) {
+        // Ignore unreadable optional files.
+      }
     }
-
-    return entry.getData().toString('utf8');
   }
 
-  const packageText = findFile('package.json');
-  let pkg = null;
+  const packageFile = findPackageFile(files);
+  let pkg = {};
 
-  if (packageText) {
+  if (packageFile && contents.has(packageFile)) {
     try {
-      pkg = JSON.parse(packageText);
-    } catch {
+      pkg = JSON.parse(contents.get(packageFile));
+    } catch (err) {
       throw new Error('package.json contains invalid JSON.');
     }
+
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+      throw new Error('package.json must contain a JSON object.');
+    }
   }
 
-  if (pkg && (!pkg || typeof pkg !== 'object' || Array.isArray(pkg))) {
-    throw new Error('package.json must contain a JSON object.');
-  }
+  const framework = detectFramework(pkg);
+  const dependencies = getDependencies(pkg);
+  const scripts = safeObject(pkg.scripts);
 
-  const dependencies = {
-    ...(pkg?.dependencies || {}),
-    ...(pkg?.devDependencies || {})
-  };
-
-  const dependencyNames = Object.keys(dependencies);
-  const scripts = pkg?.scripts || {};
-
-  const framework = dependencies.expo
-    ? 'Expo / React Native'
-    : dependencies.next
-      ? 'Next.js'
-      : dependencies.react
-        ? 'React'
-        : 'Node.js / npm';
-
-  const lockFiles = fileNames.filter(name =>
-    /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(name)
-  );
-
-  const importantFiles = fileNames.filter(name =>
-    /(^|\/)(package\.json|app\.json|app\.config\.js|app\.config\.ts|tsconfig\.json|vite\.config\.[jt]s|next\.config\.[jt]s|Dockerfile|README\.md)$/.test(name)
-  );
-
-  const analysis = analyzeProject(pkg, fileNames);
+  const analysis = analyzeProject(pkg, files);
 
   return {
     success: true,
-    version: '1.7.4',
+    version: VERSION,
+    filename: filename || 'project.zip',
     project: {
-      filename: String(filename || 'project.zip').slice(0, 150),
-      name: pkg?.name || 'Unknown project',
-      version: pkg?.version || 'Not specified',
+      name: pkg.name || 'Unknown Project',
+      version: pkg.version || 'Not specified',
       framework,
-      totalFiles: fileNames.length,
-      totalDependencies: dependencyNames.length,
-      scripts: Object.keys(scripts),
-      dependencies: dependencyNames.slice(0, 100),
-      lockFiles,
-      importantFiles: importantFiles.slice(0, 100)
+      packageManager: files.some(f => f.endsWith('pnpm-lock.yaml'))
+        ? 'pnpm'
+        : files.some(f => f.endsWith('yarn.lock'))
+          ? 'Yarn'
+          : files.some(f => f.endsWith('package-lock.json'))
+            ? 'npm'
+            : 'Not detected',
+      fileCount: files.length,
+      dependencyCount: Object.keys(dependencies).length,
+      scripts: Object.keys(scripts)
     },
     diagnosis: {
-      engine: 'DevMate Smart Project Diagnosis',
-      mode: 'Static rule-based analysis',
-      health: analysis.health,
-      score: analysis.score,
-      findings: analysis.findings,
-      recommendations: analysis.recommendations
+      ...analysis,
+      fixRecommendations: analysis.recommendations
     },
-    findings: analysis.findings,
-    recommendations: analysis.recommendations,
-    health: analysis.health,
-    disclaimer: 'Static project analysis only. No project code was executed, installed or modified. Health score is an internal heuristic, not a build-success guarantee.'
+    fixRecommendations: analysis.recommendations,
+    disclaimer: 'DevMate performed static ZIP inspection only. It did not execute project code, install packages, run builds or modify project files.'
   };
 }
 
 const server = http.createServer(async (req, res) => {
-  const pathname = new URL(req.url, 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+  const url = new URL(req.url, 'http://localhost');
 
-  if (req.method === 'GET' && pathname === '/api/health') {
+  if (req.method === 'GET' && url.pathname === '/api/health') {
     return send(res, 200, {
-      status: 'ok',
+      success: true,
       service: 'DevMate',
-      version: '1.7.4',
-      mode: 'smart-static-diagnosis'
+      version: VERSION,
+      status: 'healthy',
+      features: [
+        'Build & Error Doctor',
+        'Project Scanner',
+        'Structured Fix Recommendations',
+        'Risk Classification',
+        'Approval Workflow Compatibility'
+      ],
+      analysis: 'Static only',
+      timestamp: new Date().toISOString()
     });
+  }
+
+  if (req.method === 'GET' &&
+      (url.pathname === '/' || url.pathname === '/index.html')) {
+    const indexPath = path.join(ROOT, 'index.html');
+
+    if (!fs.existsSync(indexPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      return res.end('DevMate dashboard not found.');
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff'
+    });
+
+    return fs.createReadStream(indexPath).pipe(res);
   }
 
   if (
     req.method === 'POST' &&
-    (pathname === '/api/diagnose' || pathname === '/api/scan')
+    (url.pathname === '/api/diagnose' || url.pathname === '/api/scan')
   ) {
-    if (rateLimited(req.socket.remoteAddress || 'unknown')) {
-      return send(res, 429, {
-        success: false,
-        error: 'Too many requests. Try again later.'
-      });
-    }
+    if (!rateLimit(req, res)) return;
 
     if (!String(req.headers['content-type'] || '').includes('application/json')) {
       return send(res, 415, {
@@ -519,75 +873,58 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const raw = await readBody(req);
-      const input = JSON.parse(raw);
+      const bodyText = await readBody(req, res);
+      if (res.writableEnded) return;
 
-      if (pathname === '/api/diagnose') {
-        if (typeof input.log !== 'string' || !input.log.trim()) {
-          return send(res, 400, {
-            success: false,
-            error: 'A non-empty log string is required.'
-          });
-        }
+      let body;
 
-        return send(
-          res,
-          200,
-          diagnose(
-            input.log.slice(0, 100 * 1024),
-            String(input.environment || 'Auto Detect')
-          )
-        );
-      }
-
-      if (!input.zip) {
+      try {
+        body = JSON.parse(bodyText || '{}');
+      } catch (err) {
         return send(res, 400, {
           success: false,
-          error: 'ZIP data is required.'
+          error: 'Invalid JSON request body.'
         });
       }
 
-      return send(
-        res,
-        200,
-        scanProject(input.zip, input.filename)
-      );
+      if (url.pathname === '/api/diagnose') {
+        const log = typeof body.log === 'string' ? body.log : '';
 
-    } catch (error) {
+        if (!log.trim()) {
+          return send(res, 400, {
+            success: false,
+            error: 'Diagnostic log is required.'
+          });
+        }
+
+        if (log.length > 100000) {
+          return send(res, 413, {
+            success: false,
+            error: 'Diagnostic log exceeds the 100KB limit.'
+          });
+        }
+
+        return send(res, 200, diagnose(log, body.environment));
+      }
+
+      if (url.pathname === '/api/scan') {
+        const result = scanProject(body.zip, body.filename);
+        return send(res, 200, result);
+      }
+    } catch (err) {
       return send(res, 400, {
         success: false,
-        error: error.message || 'Invalid request.'
+        error: err.message || 'Request could not be processed.'
       });
     }
   }
 
-  if (
-    req.method === 'GET' &&
-    (pathname === '/' || pathname === '/index.html')
-  ) {
-    const file = path.join(ROOT, 'index.html');
-
-    if (!fs.existsSync(file)) {
-      return send(res, 404, {
-        success: false,
-        error: 'Dashboard not found.'
-      });
-    }
-
-    return send(
-      res,
-      200,
-      fs.readFileSync(file, 'utf8'),
-      'text/html; charset=utf-8'
-    );
-  }
-
-  return send(res, 404, {
+  send(res, 404, {
     success: false,
     error: 'Route not found.'
   });
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`DevMate v1.7.4 server running on port ${PORT}`);
+  console.log(`DevMate v${VERSION} running on port ${PORT}`);
 });
