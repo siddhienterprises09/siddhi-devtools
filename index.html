@@ -383,7 +383,7 @@ async function diagnoseLocalProject() {
    <h2>${escapeHtml(f.title || f.id || 'Finding')}</h2>
    <p>${escapeHtml(f.description || f.message || '')}</p>
    <p><b>File:</b> ${escapeHtml(f.file || 'Not identified')}</p>
-   ${f.file && f.file !== 'Project root' && f.file !== 'Android project' && !String(f.file).includes('\\') && !String(f.file).startsWith('/') ? `<button type="button" class="tab" data-smartfix-file="${escapeHtml(f.file)}" onclick="prepareSmartFixFromDiagnosis(this.dataset.smartfixFile)">Prepare Fix Draft</button>` : ''}
+   ${f.file && f.file !== 'Project root' && f.file !== 'Android project' && !String(f.file).includes('\\') && !String(f.file).startsWith('/') ? `<button type="button" class="tab" data-smartfix-file="${escapeHtml(f.file)}" data-smartfix-diagnosis="${escapeHtml((f.title || f.id || "Finding") + ": " + (f.description || f.message || ""))}" onclick="prepareSmartFixFromDiagnosis(this.dataset.smartfixFile, this.dataset.smartfixDiagnosis)">Prepare Fix Draft</button>` : ''}
    </div>`;
   });
 
@@ -403,24 +403,28 @@ async function diagnoseLocalProject() {
  }
 }
 
-async function prepareSmartFixFromDiagnosis(relativePath) {
+async function prepareSmartFixFromDiagnosis(relativePath, diagnosis) {
  const projectPath = $('localProjectPath').value.trim();
  if (!projectPath) return alert('Enter your Project Folder Path first.');
  if (!relativePath || relativePath === 'Project root' || relativePath === 'Android project') {
-  return alert('This finding does not identify one specific file.');
+   return alert('This finding does not identify one specific file.');
  }
  const btn = document.activeElement;
- if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'Loading file...'; }
+ if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'AI is generating fix...'; }
  try {
-  const data = await smartFixRequest('/api/smart-fix/read-file', {projectPath, path:relativePath});
-  $('smartFixChanges').value = JSON.stringify([{path:data.path, content:data.content}], null, 2);
-  $('smartFixResult').innerHTML = '<div class="card good"><h2>Fix draft prepared</h2><p>The current file content has been loaded into the editable proposal. No file has been changed.</p><p><b>File:</b> ' + escapeHtml(data.path) + '</p><p>Review and edit the proposed content, then create a preview.</p></div>';
-  $('smartFixPreviewBtn').scrollIntoView({behavior:'smooth', block:'center'});
-  $('smartFixChanges').focus();
+   const data = await smartFixRequest('/api/smart-fix/ai-generate', {
+     projectPath,
+     path: relativePath,
+     diagnosis: diagnosis || ('Diagnosis finding for ' + relativePath)
+   });
+   $('smartFixChanges').value = JSON.stringify([{path:data.path, content:data.proposedContent}], null, 2);
+   $('smartFixResult').innerHTML = '<div class="card good"><h2>AI fix proposal prepared</h2><p>' + escapeHtml(data.message || 'No project file has been changed.') + '</p><p><b>File:</b> ' + escapeHtml(data.path) + '</p><p><b>Model:</b> ' + escapeHtml(data.model || 'Local Ollama') + '</p><p>Review the generated content, then create a preview. Applying still requires your approval.</p></div>';
+   $('smartFixPreviewBtn').scrollIntoView({behavior:'smooth', block:'center'});
+   $('smartFixChanges').focus();
  } catch(e) {
-  showSmartFixResult('Could not prepare fix draft', {error:e.message}, false);
+   showSmartFixResult('Could not generate AI fix', {error:e.message}, false);
  } finally {
-  if (btn && btn.tagName === 'BUTTON') { btn.disabled = false; btn.textContent = 'Prepare Fix Draft'; }
+   if (btn && btn.tagName === 'BUTTON') { btn.disabled = false; btn.textContent = 'Prepare Fix Draft'; }
  }
 }
 

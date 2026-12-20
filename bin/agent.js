@@ -684,6 +684,126 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, report, origin);
     }
 
+
+    // Ollama local AI Smart Fix proposal. Never writes project files.
+    if (req.url === '/api/smart-fix/ai-generate') {
+      if (typeof body.projectPath !== 'string' || !path.isAbsolute(body.projectPath)) {
+        return send(res, 400, { error: 'Enter a valid absolute project path.' }, origin);
+      }
+
+      if (typeof body.path !== 'string' || !body.path.trim() || path.isAbsolute(body.path)) {
+        return send(res, 400, { error: 'Enter a valid relative file path.' }, origin);
+      }
+
+      if (typeof body.diagnosis !== 'string' || !body.diagnosis.trim() || body.diagnosis.length > 20000) {
+        return send(res, 400, { error: 'Provide a diagnosis of up to 20000 characters.' }, origin);
+      }
+
+      const root = fs.realpathSync(body.projectPath);
+      if (!fs.statSync(root).isDirectory()) {
+        return send(res, 400, { error: 'Project path is not a directory.' }, origin);
+      }
+
+      const parts = body.path.replace(/\\/g, '/').split('/');
+      if (parts.some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
+        return send(res, 400, { error: 'Unsafe file path.' }, origin);
+      }
+
+      let target = root;
+      for (const part of parts) {
+        target = path.join(target, part);
+        const stat = fs.lstatSync(target);
+        if (stat.isSymbolicLink()) {
+          return send(res, 400, { error: 'Symbolic links are not allowed.' }, origin);
+        }
+      }
+
+      const resolved = fs.realpathSync(target);
+      const relative = path.relative(root, resolved);
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        return send(res, 400, { error: 'File must be inside the selected project.' }, origin);
+      }
+
+      const stat = fs.statSync(resolved);
+      if (!stat.isFile() || stat.size > 1024 * 1024) {
+        return send(res, 400, { error: 'Only regular files up to 1 MB are supported.' }, origin);
+      }
+
+      const originalContent = fs.readFileSync(resolved, 'utf8');
+      if (originalContent.includes(String.fromCharCode(0))) {
+        return send(res, 400, { error: 'Binary files are not supported.' }, origin);
+      }
+
+      const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
+      const prompt = [
+        'You are DevMate, a careful software repair assistant.',
+        'Return the COMPLETE corrected file only.',
+        'Do not use Markdown fences or explanations.',
+        'Preserve unrelated code and existing behavior.',
+        'Do not add secrets, telemetry, external network calls, or destructive operations.',
+        'Use the diagnosis to fix only the relevant issue.',
+        '',
+        'DIAGNOSIS:',
+        body.diagnosis,
+        '',
+        'FILE PATH:',
+        body.path,
+        '',
+        'ORIGINAL FILE:',
+        originalContent
+      ].join('\n');
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 180000);
+
+      try {
+        const aiResponse = await fetch('http://127.0.0.1:11434/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            prompt,
+            stream: false,
+            options: { temperature: 0.1, num_ctx: 8192 }
+          }),
+          signal: controller.signal
+        });
+
+        const result = await aiResponse.json().catch(() => ({}));
+
+        if (!aiResponse.ok) {
+          return send(res, 502, {
+            error: result.error || 'Ollama request failed. Check that Ollama and the model are running.'
+          }, origin);
+        }
+
+        if (typeof result.response !== 'string' || !result.response.trim()) {
+          return send(res, 502, { error: 'Ollama returned an empty proposal.' }, origin);
+        }
+
+        let proposedContent = result.response.trim();
+        proposedContent = proposedContent.replace(/^\x60{3}(?:[a-zA-Z0-9_-]+)?\s*/, '');
+        proposedContent = proposedContent.replace(/\s*\x60{3}$/, '');
+
+        return send(res, 200, {
+          path: relative.split(path.sep).join('/'),
+          model,
+          originalContent,
+          proposedContent,
+          requiresApproval: true,
+          message: 'AI proposal only. No project file was changed.'
+        }, origin);
+      } catch (error) {
+        return send(res, 502, {
+          error: error.name === 'AbortError'
+            ? 'Ollama request timed out.'
+            : 'Cannot connect to local Ollama: ' + error.message
+        }, origin);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     // Read-only file loader used by Diagnosis -> Smart Fix draft preparation.
     // It only returns regular files located inside the selected project folder.
     if (req.url === '/api/smart-fix/read-file') {
