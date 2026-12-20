@@ -112,6 +112,13 @@ small{color:var(--muted)}
    <input id="localProjectPath" placeholder="C:/Users/PC/my-project">
    <button id="localDiagnoseBtn" onclick="diagnoseLocalProject()">Diagnose Local Project</button>
    <div id="localDiagnosisResult" class="result"></div>
+   <div class="card">
+    <h3>Local AI Smart Fix Test</h3>
+    <p>Test Ollama on a selected project source file.</p>
+    <input id="aiTestFile" value="app/src/main/java/com/kamal/dhandaai/MainActivity.java" style="width:100%">
+    <button type="button" class="tab" onclick="testLocalAI()">Test Local AI</button>
+   </div>
+
   </div>
   <div class="card" id="smartFixPanel">
    <h2>Smart Fix Engine</h2>
@@ -526,6 +533,21 @@ async function rollbackSmartFix() {
   smartFixTransactionId = null;
  } catch(e) { showSmartFixResult('Rollback failed', {error:e.message}, false); }
  finally { setSmartFixButtons(); }
+}
+
+
+async function testLocalAI() {
+ const projectPath = $('localProjectPath').value.trim();
+ const relativePath = $('aiTestFile').value.trim();
+ if (!projectPath) return alert('Enter the project folder path first.');
+ if (!relativePath) return alert('Enter a relative file path.');
+ const btn = document.activeElement;
+ if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'AI working...'; }
+ try {
+  await prepareSmartFixFromDiagnosis(relativePath, 'Review this file for genuine bugs and security issues. Preserve existing functionality. Do not invent problems. Return the complete corrected file only.');
+ } finally {
+  if (btn && btn.tagName === 'BUTTON') { btn.disabled = false; btn.textContent = 'Test Local AI'; }
+ }
 }
 
 </script>
