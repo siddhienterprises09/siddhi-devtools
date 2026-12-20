@@ -101,11 +101,20 @@ small{color:var(--muted)}
   <button onclick="connectAgent()">Connect Agent</button>
   <div id="agentResult" class="result"></div>
   <p><small>Keep your token private. Do not paste it into GitHub or share it publicly.</small></p>
+
+  <div class="card">
+   <h2>Smart Project Diagnosis</h2>
+   <p>Read-only inspection of your local project. No commands are executed and no files are changed.</p>
+   <label for="localProjectPath">Project Folder Path</label>
+   <input id="localProjectPath" placeholder="C:/Users/PC/my-project">
+   <button id="localDiagnoseBtn" onclick="diagnoseLocalProject()">Diagnose Local Project</button>
+   <div id="localDiagnosisResult" class="result"></div>
+  </div>
  </div>
 </section>
 </main>
 
-<footer>DevMate v1.8.1 · Static diagnosis and recommendations · © Siddhi Enterprises</footer>
+<footer>DevMate v1.8.3 · Static diagnosis and recommendations · © Siddhi Enterprises</footer>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -313,6 +322,7 @@ function renderScan(data) {
 async function connectAgent() {
  const url = $('agentUrl').value.trim().replace(/\/+$/,'');
  const token = $('agentToken').value.trim();
+ const projectPath = $('localProjectPath').value.trim();
  if (!url || !token) return alert('Enter the agent URL and token.');
 
  $('agentResult').innerHTML = '<p>Connecting...</p>';
@@ -335,6 +345,81 @@ async function connectAgent() {
    <h2>Connection failed</h2><p>${escapeHtml(e.message)}</p>
    <p>Check that the local agent is running, the token is current and browser local-network access is allowed.</p>
   </div>`;
+ }
+}
+
+
+async function diagnoseLocalProject() {
+ const url = $('agentUrl').value.trim().replace(/\/+$/, '');
+ const token = $('agentToken').value.trim();
+ const btn = $('localDiagnoseBtn');
+ const output = $('localDiagnosisResult');
+
+ if (!url || !token || !projectPath) {
+  alert('Enter the Agent URL and access token first.');
+  return;
+ }
+
+ btn.disabled = true;
+ btn.textContent = 'Diagnosing...';
+ output.innerHTML = '<p>Inspecting local project files...</p>';
+
+ try {
+  const response = await fetch(url + '/api/diagnose', {
+   method: 'POST',
+   headers: {
+    'Authorization': 'Bearer ' + token,
+    'Content-Type': 'application/json'
+   },
+   body: JSON.stringify({ projectPath })
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Diagnosis failed: ' + response.status);
+
+  const findings = data.findings || data.diagnosis?.findings || [];
+  const project = data.project || {};
+  const recommendations = data.recommendations || data.fixRecommendations || [];
+
+  let result = '<div class="card good"><h2>Diagnosis Complete</h2>';
+  result += '<p>Project: ' + escapeHtml(project.name || data.projectName || 'Local project') + '</p>';
+  result += '<p>Framework: ' + escapeHtml(project.framework || data.framework || 'Not detected') + '</p>';
+  result += '<p>Files scanned: ' + escapeHtml(data.scannedFiles ?? data.filesScanned ?? 'Not reported') + '</p>';
+  result += '<p>Mode: Read-only inspection</p></div>';
+
+  result += '<h2>Findings (' + findings.length + ')</h2>';
+
+  if (!findings.length) {
+   result += '<div class="card">No supported findings were returned by the agent.</div>';
+  }
+
+  findings.forEach(f => {
+   result += '<div class="card">';
+   result += '<span class="pill">' + escapeHtml(f.severity || f.level || 'INFO') + '</span>';
+   result += '<h2>' + escapeHtml(f.title || f.id || 'Finding') + '</h2>';
+   result += '<p>' + escapeHtml(f.description || f.message || '') + '</p>';
+   result += '<p><b>File:</b> ' + escapeHtml(f.file || 'Not identified') + '</p>';
+   if (f.evidence) result += '<p><b>Evidence:</b> ' + escapeHtml(f.evidence) + '</p>';
+   if (f.recommendation) result += '<p><b>Recommendation:</b> ' + escapeHtml(f.recommendation) + '</p>';
+   result += '</div>';
+  });
+
+  if (recommendations.length) {
+   result += '<h2>Recommendations</h2>';
+   recommendations.forEach(r => {
+    result += '<div class="card"><h2>' + escapeHtml(r.title || 'Suggested action') + '</h2>';
+    result += '<p>' + escapeHtml(r.description || r.recommendation || '') + '</p></div>';
+   });
+  }
+
+  result += '<p><small>Diagnosis only. No project files were modified and no project commands were executed.</small></p>';
+  output.innerHTML = result;
+
+ } catch (e) {
+  output.innerHTML = '<div class="card bad"><h2>Diagnosis failed</h2><p>' + escapeHtml(e.message) + '</p></div>';
+ } finally {
+  btn.disabled = false;
+  btn.textContent = 'Diagnose Local Project';
  }
 }
 
