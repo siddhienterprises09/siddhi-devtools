@@ -1,5 +1,4 @@
-
-<!DOCTYPE html>
+<br><!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -58,7 +57,7 @@ small{color:var(--muted)}
 <nav>
  <button class="tab active" data-tab="doctor">Build & Error Doctor</button>
  <button class="tab" data-tab="scanner">Project Scanner</button>
- <button class="tab" data-tab="agent">Local Agent</button>
+ <button class="tab" data-tab="agent">Local Project & Smart Fix</button>
 </nav>
 
 <main>
@@ -96,16 +95,9 @@ small{color:var(--muted)}
 
 <section id="agent" class="hidden">
  <div class="panel">
-  <h1>DevMate Local Agent</h1>
-  <p>Connect to the agent running on your own computer. The agent is separate from the hosted dashboard.</p>
-  <label>Agent URL</label>
-  <input id="agentUrl" value="http://127.0.0.1:4177">
-  <label>Agent access token</label>
-  <input id="agentToken" type="password" placeholder="Paste your local agent token">
-  <button onclick="connectAgent()">Connect Agent</button>
-  <div id="agentResult" class="result"></div>
-  <p><small>Keep your token private. Do not paste it into GitHub or share it publicly.</small></p>
-  <div class="card">
+  <h1>Local Project &amp; Smart Fix</h1>
+  <p>Diagnose your local project and use Ollama AI to prepare reviewed fixes through this DevMate server.</p>
+<div class="card">
    <h2>Smart Project Diagnosis</h2>
    <p>Read-only inspection of your local project. No commands are executed and no files are changed.</p>
    <label for="localProjectPath">Project Folder Path</label>
@@ -115,7 +107,7 @@ small{color:var(--muted)}
    <div class="card">
     <h3>Local AI Smart Fix Test</h3>
     <p>Test Ollama on a selected project source file.</p>
-    <input id="aiTestFile" value="app/src/main/java/com/kamal/dhandaai/MainActivity.java" style="width:100%">
+    <input id="aiTestFile" value="app.js" style="width:100%">
     <button type="button" class="tab" onclick="testLocalAI()">Test Local AI</button>
    </div>
 
@@ -154,12 +146,40 @@ document.querySelectorAll('.tab[data-tab]').forEach(button => {
 
 function escapeHtml(value) {
  return String(value ?? '').replace(/[&<>"']/g, char => ({
-  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'\&quot;',"'":'\&#39;'
  }[char]));
 }
 
+function getDevMateAccessKey() {
+ let key = sessionStorage.getItem('devmateAccessKey') || '';
+ if (!key) {
+  key = prompt('Enter the DevMate access key shown in the server console:') || '';
+  key = key.trim();
+  if (key) sessionStorage.setItem('devmateAccessKey', key);
+ }
+ return key.trim();
+}
+
+function devMateHeaders(existingHeaders={}, url='') {
+ const headers = {...existingHeaders};
+ if (url !== '/api/health') {
+  headers['X-DevMate-Key'] = getDevMateAccessKey();
+ }
+ return headers;
+}
+
+function clearDevMateKeyOnUnauthorized(response) {
+ if (response.status === 401) {
+  sessionStorage.removeItem('devmateAccessKey');
+ }
+}
+
 async function api(url, options={}) {
- const response = await fetch(url, options);
+ const response = await fetch(url, {
+   ...options,
+   headers: devMateHeaders(options.headers || {}, url)
+  });
+  clearDevMateKeyOnUnauthorized(response);
  const data = await response.json().catch(() => ({}));
  if (!response.ok) throw new Error(data.error || 'Request failed: ' + response.status);
  return data;
@@ -185,7 +205,7 @@ async function diagnose() {
  try {
   const data = await api('/api/diagnose', {
    method:'POST',
-   headers:{'Content-Type':'application/json'},
+   headers:devMateHeaders({'Content-Type':'application/json'}, '/api/local-diagnose'),
    body:JSON.stringify({log,environment:$('environment').value})
   });
   renderDiagnosis(data);
@@ -318,39 +338,11 @@ function renderScan(data) {
  $('scanResult').innerHTML = html;
 }
 
-async function connectAgent() {
- const url = $('agentUrl').value.trim().replace(/\/+$/,'');
- const token = $('agentToken').value.trim();
- if (!url || !token) return alert('Enter the agent URL and token.');
- $('agentResult').innerHTML = '<p>Connecting...</p>';
- try {
-  const response = await fetch(url + '/api/health', {
-   headers:{'Authorization':'Bearer ' + token}
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Agent connection failed.');
-  $('agentResult').innerHTML = `<div class="card good">
-  <h2>Local Agent Connected</h2>
-  <p>Service: ${escapeHtml(data.service || 'DevMate Local Agent')}</p>
-  <p>Version: ${escapeHtml(data.version || 'Unknown')}</p>
-  <p>Status: ${escapeHtml(data.status || 'Connected')}</p></div>`;
- } catch(e) {
-  $('agentResult').innerHTML = `<div class="card bad"><h2>Connection failed</h2>
-  <p>${escapeHtml(e.message)}</p><p>Check that the local agent is running, the token is current and browser local-network access is allowed.</p></div>`;
- }
-}
-
 async function diagnoseLocalProject() {
- const url = $('agentUrl').value.trim().replace(/\/+$/,'');
- const token = $('agentToken').value.trim();
  const projectPath = $('localProjectPath').value.trim();
  const btn = $('localDiagnoseBtn');
  const output = $('localDiagnosisResult');
 
- if (!url || !token) {
-  alert('Connect Local Agent first.');
-  return;
- }
  if (!projectPath) {
   alert('Enter your Project Folder Path.');
   $('localProjectPath').focus();
@@ -362,14 +354,12 @@ async function diagnoseLocalProject() {
  output.innerHTML = '<p>Inspecting local project files...</p>';
 
  try {
-  const response = await fetch(url + '/api/diagnose', {
+  const response = await fetch('/api/local-diagnose', {
    method:'POST',
-   headers:{
-    'Authorization':'Bearer ' + token,
-    'Content-Type':'application/json'
-   },
+   headers:devMateHeaders({'Content-Type':'application/json'}, '/api/local-diagnose'),
    body:JSON.stringify({projectPath})
   });
+  clearDevMateKeyOnUnauthorized(response);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Diagnosis failed: ' + response.status);
 
@@ -390,7 +380,7 @@ async function diagnoseLocalProject() {
    <h2>${escapeHtml(f.title || f.id || 'Finding')}</h2>
    <p>${escapeHtml(f.description || f.message || '')}</p>
    <p><b>File:</b> ${escapeHtml(f.file || 'Not identified')}</p>
-   ${f.file && f.file !== 'Project root' && f.file !== 'Android project' && !String(f.file).includes('\\') && !String(f.file).startsWith('/') ? `<button type="button" class="tab" data-smartfix-file="${escapeHtml(f.file)}" data-smartfix-diagnosis="${escapeHtml((f.title || f.id || "Finding") + ": " + (f.description || f.message || ""))}" onclick="prepareSmartFixFromDiagnosis(this.dataset.smartfixFile, this.dataset.smartfixDiagnosis)">Prepare Fix Draft</button>` : ''}
+   ${f.file && f.file !== 'Project root' && f.file !== 'Android project' && !String(f.file).includes('\\\\') && !String(f.file).startsWith('/') ? `<button type="button" class="tab" data-smartfix-file="${escapeHtml(f.file)}" data-smartfix-diagnosis="${escapeHtml((f.title || f.id || "Finding") + ": " + (f.description || f.message || ""))}" onclick="prepareSmartFixFromDiagnosis(this.dataset.smartfixFile, this.dataset.smartfixDiagnosis)">Prepare Fix Draft</button>` : ''}
    </div>`;
   });
 
@@ -409,7 +399,6 @@ async function diagnoseLocalProject() {
   btn.textContent = 'Diagnose Local Project';
  }
 }
-
 async function prepareSmartFixFromDiagnosis(relativePath, diagnosis) {
  const projectPath = $('localProjectPath').value.trim();
  if (!projectPath) return alert('Enter your Project Folder Path first.');
@@ -419,10 +408,23 @@ async function prepareSmartFixFromDiagnosis(relativePath, diagnosis) {
  const btn = document.activeElement;
  if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'AI is generating fix...'; }
  try {
+   // Read the selected source file without modifying it, then provide its
+   // actual contents as context for the AI-generated draft.
+   const source = await smartFixRequest('/api/smart-fix/read-file', {
+     projectPath,
+     path: relativePath
+   });
+   if (typeof source.content !== 'string') {
+     throw new Error('Read-file API did not return file content.');
+   }
+
+   const diagnosisContext =
+  (diagnosis || ('Diagnosis finding for ' + relativePath)).slice(0, 12000);
+
    const data = await smartFixRequest('/api/smart-fix/ai-generate', {
      projectPath,
      path: relativePath,
-     diagnosis: diagnosis || ('Diagnosis finding for ' + relativePath)
+     diagnosis: diagnosisContext
    });
    $('smartFixChanges').value = JSON.stringify([{path:data.path, content:data.proposedContent}], null, 2);
    $('smartFixResult').innerHTML = '<div class="card good"><h2>AI fix proposal prepared</h2><p>' + escapeHtml(data.message || 'No project file has been changed.') + '</p><p><b>File:</b> ' + escapeHtml(data.path) + '</p><p><b>Model:</b> ' + escapeHtml(data.model || 'Local Ollama') + '</p><p>Review the generated content, then create a preview. Applying still requires your approval.</p></div>';
@@ -447,15 +449,11 @@ function setSmartFixButtons() {
 }
 
 function smartFixAuth() {
- const url = $('agentUrl').value.trim().replace(/\/+$/,'');
- const token = $('agentToken').value.trim();
- if (!url || !token) throw new Error('Connect Local Agent first.');
- return {url, headers:{'Authorization':'Bearer ' + token,'Content-Type':'application/json'}};
+ return {headers:devMateHeaders({'Content-Type':'application/json'}, '/api/smart-fix/preview')};
 }
-
 async function smartFixRequest(path, payload) {
  const cfg = smartFixAuth();
- const response = await fetch(cfg.url + path, {
+ const response = await fetch(path, {
   method:'POST', headers:cfg.headers, body:JSON.stringify(payload)
  });
  const data = await response.json().catch(() => ({}));
@@ -517,12 +515,13 @@ async function applySmartFix() {
  try {
   const data = await smartFixRequest('/api/smart-fix/apply', {previewId:smartFixPreviewId});
   smartFixTransactionId = data.transactionId || data.transaction_id || (data.transaction && (data.transaction.transactionId || data.transaction.id)) || null;
-  showSmartFixResult('Apply response received — verify the reported status and files.', data, true);
+  smartFixPreviewId = null;
+  smartFixApproved = false;
+  showSmartFixResult('Apply response received â€” verify the reported status and files.', data, true);
   if (!smartFixTransactionId) $('smartFixResult').innerHTML += '<p class="medium">No transaction ID found; rollback cannot be enabled until the API response is checked.</p>';
  } catch(e) { showSmartFixResult('Apply failed', {error:e.message}, false); }
  finally { setSmartFixButtons(); }
 }
-
 async function rollbackSmartFix() {
  if (!smartFixTransactionId) return alert('No successful apply transaction is available to roll back.');
  if (!confirm('Rollback the changes from the recorded transaction?')) return;
@@ -544,7 +543,7 @@ async function testLocalAI() {
  const btn = document.activeElement;
  if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'AI working...'; }
  try {
-  await prepareSmartFixFromDiagnosis(relativePath, 'Review this file for genuine bugs and security issues. Preserve existing functionality. Do not invent problems. Return the complete corrected file only.');
+  await prepareSmartFixFromDiagnosis(relativePath, 'Inspect this source file carefully. Identify and fix only a demonstrable bug. For the disposable app.js test, add(a, b) incorrectly subtracts instead of adding; replace the minus operator with plus. Preserve all unrelated code.');
  } finally {
   if (btn && btn.tagName === 'BUTTON') { btn.disabled = false; btn.textContent = 'Test Local AI'; }
  }

@@ -1,4 +1,4 @@
-
+﻿
 'use strict';
 
 const http = require('http');
@@ -6,11 +6,23 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { createSmartFixEngine } = require('./smart-fix');
+const { applyAiPatches } = require('./ai-patch');
 
 const HOST = '127.0.0.1';
 const PORT = 4177;
-const ALLOWED_ORIGIN = 'https://devmate-siddhi.onrender.com';
-const TOKEN = crypto.randomBytes(32).toString('hex');
+const ALLOWED_ORIGINS = new Set(['https://devmate-siddhi.onrender.com', 'http://localhost:3000', 'http://127.0.0.1:3000']);
+const TOKEN_FILE = path.join(__dirname, '..', '.devmate-access-key');
+let TOKEN;
+
+try {
+  TOKEN = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+  if (!/^[a-f0-9]{64}$/i.test(TOKEN)) {
+    throw new Error('Invalid 64-character access key.');
+  }
+} catch (error) {
+  console.error('Access-key initialization failed:', error.message);
+  process.exit(1);
+}
 
 const previews = new Map();
 const rollbacks = new Map();
@@ -24,8 +36,8 @@ function send(res, status, data, origin) {
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Cache-Control': 'no-store',
-    ...(origin === ALLOWED_ORIGIN ? {
-      'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+    ...(ALLOWED_ORIGINS.has(origin) ? {
+      'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Access-Control-Allow-Private-Network': 'true',
@@ -639,17 +651,17 @@ function diagnoseProject(projectPath) {
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
 
-  if (origin && origin !== ALLOWED_ORIGIN) {
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
     return send(res, 403, { error: 'Origin not allowed.' }, origin);
   }
 
   if (req.method === 'OPTIONS') {
-    if (origin !== ALLOWED_ORIGIN) {
+    if (!ALLOWED_ORIGINS.has(origin)) {
       return send(res, 403, { error: 'Origin not allowed.' }, origin);
     }
 
     res.writeHead(204, {
-      'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+      'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Access-Control-Allow-Private-Network': 'true',
@@ -684,7 +696,110 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, report, origin);
     }
 
+    // DevMate AI Review: read-only code inspection using local Ollama.
+    if (req.url === '/api/smart-fix/ai-review') {
+      if (typeof body.projectPath !== 'string' || !path.isAbsolute(body.projectPath)) {
+        return send(res, 400, { error: 'Enter a valid absolute project path.' }, origin);
+      }
 
+      if (typeof body.path !== 'string' || !body.path.trim() || path.isAbsolute(body.path)) {
+        return send(res, 400, { error: 'Enter a valid relative file path.' }, origin);
+      }
+
+      const root = fs.realpathSync(body.projectPath);
+      if (!fs.statSync(root).isDirectory()) {
+        return send(res, 400, { error: 'Project path is not a directory.' }, origin);
+      }
+
+      const parts = body.path.replace(/\\/g, '/').split('/');
+      if (parts.some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
+        return send(res, 400, { error: 'Unsafe file path.' }, origin);
+      }
+
+      let target = root;
+      for (const part of parts) {
+        target = path.join(target, part);
+        const stat = fs.lstatSync(target);
+        if (stat.isSymbolicLink()) {
+          return send(res, 400, { error: 'Symbolic links are not allowed.' }, origin);
+        }
+      }
+
+      const resolved = fs.realpathSync(target);
+      const relative = path.relative(root, resolved);
+
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        return send(res, 400, { error: 'File must be inside the selected project.' }, origin);
+      }
+
+      const stat = fs.statSync(resolved);
+      if (!stat.isFile() || stat.size > 1024 * 1024) {
+        return send(res, 400, { error: 'Only regular files up to 1 MB are supported.' }, origin);
+      }
+
+      const content = fs.readFileSync(resolved, 'utf8');
+      if (content.includes(String.fromCharCode(0))) {
+        return send(res, 400, { error: 'Binary files are not supported.' }, origin);
+      }
+
+      const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
+      const prompt = [
+        'You are DevMate, an expert software reviewer.',
+        'Review the supplied source file for genuine bugs, security risks and reliability problems.',
+        'Do not rewrite the file.',
+        'Do not invent issues.',
+        'Return at most five findings.',
+        'For each finding include severity, approximate line number, evidence and a practical recommendation.',
+        'If no genuine issue is found, say so.',
+        'Keep the response under 250 words.',
+        '',
+        'FILE: ' + body.path,
+        '',
+        'SOURCE CODE:',
+        content
+      ].join('\n');
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 300000);
+
+      try {
+        const response = await fetch('http://127.0.0.1:11434/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            prompt,
+            stream: false,
+            options: { temperature: 0.1, num_ctx: 8192, num_predict: 500 }
+          }),
+          signal: controller.signal
+        });
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || typeof result.response !== 'string') {
+          return send(res, 502, {
+            error: result.error || 'Local AI review failed.'
+          }, origin);
+        }
+
+        return send(res, 200, {
+          path: relative.split(path.sep).join('/'),
+          model,
+          review: result.response.trim(),
+          readOnly: true,
+          message: 'Review completed. No project files were changed.'
+        }, origin);
+      } catch (error) {
+        return send(res, 502, {
+          error: error.name === 'AbortError'
+            ? 'AI review timed out.'
+            : 'Cannot connect to Ollama: ' + error.message
+        }, origin);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
     // Ollama local AI Smart Fix proposal. Never writes project files.
     if (req.url === '/api/smart-fix/ai-generate') {
       if (typeof body.projectPath !== 'string' || !path.isAbsolute(body.projectPath)) {
@@ -737,9 +852,11 @@ const server = http.createServer(async (req, res) => {
       const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
       const prompt = [
         'You are DevMate, a careful software repair assistant.',
-        'Return the COMPLETE corrected file only.',
-        'Do not use Markdown fences or explanations.',
-        'Preserve unrelated code and existing behavior.',
+        'Return ONLY valid JSON: {"patches":[{"find":"EXACT ORIGINAL TEXT","replace":"CORRECTED TEXT"}]}.',
+        'Do not return a complete file, Markdown fences, or explanations.',
+        'Return 1 to 10 small targeted patches only.',
+        'Every find value must occur exactly once in the original file.',
+        'Preserve unrelated code and behavior.',
         'Do not add secrets, telemetry, external network calls, or destructive operations.',
         'Use the diagnosis to fix only the relevant issue.',
         '',
@@ -754,7 +871,7 @@ const server = http.createServer(async (req, res) => {
       ].join('\n');
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 180000);
+      const timeout = setTimeout(() => controller.abort(), 600000);
 
       try {
         const aiResponse = await fetch('http://127.0.0.1:11434/api/generate', {
@@ -764,7 +881,8 @@ const server = http.createServer(async (req, res) => {
             model,
             prompt,
             stream: false,
-            options: { temperature: 0.1, num_ctx: 8192 }
+            format: 'json',
+            options: { temperature: 0, num_ctx: 8192, num_predict: 1200 }
           }),
           signal: controller.signal
         });
@@ -781,9 +899,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 502, { error: 'Ollama returned an empty proposal.' }, origin);
         }
 
-        let proposedContent = result.response.trim();
-        proposedContent = proposedContent.replace(/^\x60{3}(?:[a-zA-Z0-9_-]+)?\s*/, '');
-        proposedContent = proposedContent.replace(/\s*\x60{3}$/, '');
+        const proposedContent = applyAiPatches(originalContent, result.response, body.path);
 
         return send(res, 200, {
           path: relative.split(path.sep).join('/'),
@@ -794,10 +910,12 @@ const server = http.createServer(async (req, res) => {
           message: 'AI proposal only. No project file was changed.'
         }, origin);
       } catch (error) {
+        console.error('[DevMate Ollama diagnostic]', error, error.cause || '');
         return send(res, 502, {
           error: error.name === 'AbortError'
             ? 'Ollama request timed out.'
-            : 'Cannot connect to local Ollama: ' + error.message
+            : 'Cannot connect to local Ollama: ' + error.message +
+              (error.cause ? ' | Cause: ' + (error.cause.code || '') + ' ' + (error.cause.message || '') : '')
         }, origin);
       } finally {
         clearTimeout(timeout);
@@ -1018,7 +1136,6 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log('\nDevMate Local Agent v1.9.0');
   console.log(`Running: http://${HOST}:${PORT}`);
-  console.log('\nNEW ACCESS TOKEN (keep private):');
-  console.log(TOKEN);
+  console.log('\nAccess token loaded successfully. Value hidden.');
   console.log('\nPress Ctrl+C to stop.\n');
 });

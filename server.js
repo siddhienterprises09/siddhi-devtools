@@ -2,12 +2,29 @@
 'use strict';
 
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
+const { diagnoseProject } = require('./bin/project-diagnose');
+const { createSmartFixEngine } = require('./bin/smart-fix');
+const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
+const smartFix = createSmartFixEngine();
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
+
+const ACCESS_KEY_FILE = path.join(ROOT, '.devmate-access-key');
+let DEVMATE_ACCESS_KEY = '';
+
+if (fs.existsSync(ACCESS_KEY_FILE)) {
+  DEVMATE_ACCESS_KEY = fs.readFileSync(ACCESS_KEY_FILE, 'utf8').trim();
+}
+
+if (!/^[a-f0-9]{64}$/i.test(DEVMATE_ACCESS_KEY)) {
+  DEVMATE_ACCESS_KEY = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(ACCESS_KEY_FILE, DEVMATE_ACCESS_KEY, { mode: 0o600 });
+}
 const VERSION = '1.8.0';
 
 const MAX_BODY = 8 * 1024 * 1024;
@@ -22,7 +39,7 @@ const requests = new Map();
 
 const RULES = [
   {
-    id: 'npm_dependency_conflict',
+    id: 'npm-dependency-conflict',
     title: 'npm Dependency Conflict',
     pattern: /ERESOLVE|unable to resolve dependency tree|peer dep(endency)? conflict/i,
     cause: 'One or more packages require incompatible dependency versions.',
@@ -190,7 +207,7 @@ function readBody(req, res) {
           success: false,
           error: 'Request body exceeds the allowed size.'
         });
-        reject(new Error('Request body too large'));
+       resolve(null);
         req.pause();
         return;
       }
@@ -258,67 +275,7 @@ function buildDiagnosticRecommendations(rule, lineInfo) {
   }];
 }
 
-function diagnose(log, environment) {
-  const matches = [];
-
-  for (const rule of RULES) {
-    const match = log.match(rule.pattern);
-
-    if (match) {
-      matches.push({
-        id: rule.id,
-        title: rule.title,
-        cause: rule.cause,
-        nextStep: rule.nextStep,
-        suggestedCommand: rule.command,
-        confidence: rule.confidence,
-        risk: rule.risk
-      });
-    }
-  }
-
-  const lineInfo = getLineInfo(log);
-  const primary = matches[0] || null;
-  const recommendations = buildDiagnosticRecommendations(
-    primary ? RULES.find(r => r.id === primary.id) : null,
-    lineInfo
-  );
-
-  const relevantLines = log
-    .split(/\r?\n/)
-    .filter(line => /error|failed|cannot|missing|exception|warning|resolve/i.test(line))
-    .slice(0, 12);
-
-  return {
-    success: true,
-    version: VERSION,
-    environment: environment || 'Auto Detect',
-    detected: Boolean(primary),
-    title: primary ? primary.title : 'No Known Error Pattern Detected',
-    cause: primary
-      ? primary.cause
-      : 'The supplied log did not match a currently supported diagnostic pattern.',
-    nextStep: primary
-      ? primary.nextStep
-      : 'Review the complete error message and provide the relevant build or runtime log.',
-    suggestedCommand: primary ? primary.suggestedCommand : null,
-    confidence: primary ? primary.confidence : 'Low',
-    risk: primary ? primary.risk : 'unknown',
-    file: lineInfo.file,
-    line: lineInfo.line,
-    column: lineInfo.column,
-    matches,
-    recommendations,
-    details: {
-      relevantLines,
-      logLength: log.length,
-      staticAnalysis: true
-    },
-    disclaimer: 'DevMate uses rule-based log analysis. Suggestions are not proof that a fix will work. Review changes and verify them in your own environment.'
-  };
-}
-
-function safeObject(value) {
+function diagnose(log, environment) {  const matches = [];  for (const rule of RULES) {    if (rule.pattern.test(log)) {      const ids = {'missing_npm_script':'missing-script','module_not_found':'module-not-found','gradle_build':'gradle-build','git_error':'git-error'};      matches.push({id:ids[rule.id]||rule.id,title:rule.title,cause:rule.cause,nextStep:rule.nextStep,suggestedCommand:rule.command,confidence:rule.confidence,risk:rule.risk});    }  }  const lineInfo = getLineInfo(log);  const primary = matches[0] || null;  const packageMatches = [];  const packagePattern = /(@[a-z0-9._-]+\/[a-z0-9._-]+|[a-z0-9._-]+)@(\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?)/gi;  let packageMatch;  while ((packageMatch = packagePattern.exec(log)) !== null) {    if (!packageMatches.some(x => x.name === packageMatch[1])) packageMatches.push({name:packageMatch[1],version:packageMatch[2]});  }  let packageName = null;  let packageVersion = null;  const found = log.match(/Found:\s*([@a-z0-9._/-]+)@(\d+\.\d+\.\d+)/i);  if (found) { packageName=found[1]; packageVersion=found[2]; }  else if (packageMatches.length) { packageName=packageMatches[0].name; packageVersion=packageMatches[0].version; }  const detailsFile = lineInfo.file;  const details = {    package:packageName,    version:packageVersion,    packages:packageMatches,    file:detailsFile,    line:lineInfo.line,    column:lineInfo.column,    relevantLines:log.split(/\r?\n/).filter(x=>/error|failed|cannot|missing|exception|warning|resolve/i.test(x)).slice(0,12),    logLength:log.length,    staticAnalysis:true  };  const recommendations = buildDiagnosticRecommendations(primary ? RULES.find(r=>r.id===primary.id || ({'missing-script':'missing_npm_script','module-not-found':'module_not_found','gradle-build':'gradle_build','git-error':'git_error'}[primary.id]===r.id)) : null,lineInfo);  return {    success:true,    version:VERSION,    id:primary ? primary.id : 'unknown-error',    environment:environment || 'Auto Detect',    detected:Boolean(primary),    title:primary ? primary.title : 'No Known Error Pattern Detected',    cause:primary ? primary.cause : 'The supplied log did not match a currently supported diagnostic pattern.',    nextStep:primary ? primary.nextStep : 'Review the complete error message and provide the relevant build or runtime log.',    suggestedCommand:primary ? primary.suggestedCommand : null,    confidence:primary ? primary.confidence : 'Low',    risk:primary ? primary.risk : 'unknown',    file:lineInfo.file,    line:lineInfo.line,    column:lineInfo.column,    matches,    recommendations,    details,    disclaimer:'DevMate uses rule-based log analysis. Suggestions are not proof that a fix will work. Review changes and verify them in your own environment.'  };}function safeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value
     : {};
@@ -823,6 +780,27 @@ function scanProject(base64, filename) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
+  if (
+    url.pathname.startsWith('/api/') &&
+    !(req.method === 'GET' && url.pathname === '/api/health')
+  ) {
+    const suppliedKey = req.headers['x-devmate-key'];
+    const suppliedBuffer = Buffer.from(
+      typeof suppliedKey === 'string' ? suppliedKey : ''
+    );
+    const expectedBuffer = Buffer.from(DEVMATE_ACCESS_KEY);
+
+    if (
+      suppliedBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(suppliedBuffer, expectedBuffer)
+    ) {
+      return send(res, 401, {
+        success: false,
+        error: 'Unauthorized. Enter the DevMate access key.'
+      });
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return send(res, 200, {
       success: true,
@@ -834,7 +812,10 @@ const server = http.createServer(async (req, res) => {
         'Project Scanner',
         'Structured Fix Recommendations',
         'Risk Classification',
-        'Approval Workflow Compatibility'
+        'Approval Workflow Compatibility',
+        'Local Project Diagnosis',
+        'Local Ollama AI Smart Fix',
+        'Smart Fix Workflow',
       ],
       analysis: 'Static only',
       timestamp: new Date().toISOString()
@@ -861,7 +842,7 @@ const server = http.createServer(async (req, res) => {
 
   if (
     req.method === 'POST' &&
-    (url.pathname === '/api/diagnose' || url.pathname === '/api/scan')
+    (url.pathname === '/api/diagnose' || url.pathname === '/api/scan' || url.pathname === '/api/local-diagnose' || url.pathname.startsWith('/api/smart-fix/'))
   ) {
     if (!rateLimit(req, res)) return;
 
@@ -887,6 +868,303 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      if (url.pathname === '/api/local-diagnose') {
+        if (typeof body.projectPath !== 'string' || !path.isAbsolute(body.projectPath)) {
+          return send(res, 400, { success: false, error: 'Enter a valid absolute project path.' });
+        }
+        return send(res, 200, diagnoseProject(body.projectPath));
+      }
+
+      if (url.pathname.startsWith('/api/smart-fix/')) {
+        const route = url.pathname;
+
+        if (route === '/api/smart-fix/preview') {
+          return send(res, 200, smartFix.preview(body.projectPath, body.changes));
+        }
+
+        if (route === '/api/smart-fix/approve') {
+          if (body.approved !== true) return send(res, 400, { error: 'Explicit approval is required.' });
+          return send(res, 200, smartFix.approve(body.previewId));
+        }
+
+        if (route === '/api/smart-fix/apply') {
+          return send(res, 200, smartFix.apply(body.previewId));
+        }
+
+        if (route === '/api/smart-fix/rollback') {
+          if (body.approved !== true) return send(res, 400, { error: 'Explicit rollback approval is required.' });
+          return send(res, 200, smartFix.rollback(body.transactionId));
+        }
+
+        if (route === '/api/smart-fix/read-file' || route === '/api/smart-fix/ai-generate') {
+          if (typeof body.projectPath !== 'string' || !path.isAbsolute(body.projectPath)) {
+            return send(res, 400, { error: 'Enter a valid absolute project path.' });
+          }
+          if (typeof body.path !== 'string' || !body.path.trim() || path.isAbsolute(body.path)) {
+            return send(res, 400, { error: 'Enter a valid relative file path.' });
+          }
+
+          const root = fs.realpathSync(body.projectPath);
+          if (!fs.statSync(root).isDirectory()) throw new Error('Project path is not a directory.');
+
+          const parts = body.path.replace(/\\/g, '/').split('/');
+          if (parts.some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
+            throw new Error('Unsafe file path.');
+          }
+
+          let target = root;
+          for (const part of parts) {
+            target = path.join(target, part);
+            if (fs.lstatSync(target).isSymbolicLink()) throw new Error('Symbolic links are not allowed.');
+          }
+
+          const resolved = fs.realpathSync(target);
+          const relative = path.relative(root, resolved);
+          if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+            throw new Error('File must be inside the selected project.');
+          }
+
+          const stat = fs.statSync(resolved);
+          if (!stat.isFile() || stat.size > 1024 * 1024) {
+            throw new Error('Only regular files up to 1 MB are supported.');
+          }
+
+          const originalContent = fs.readFileSync(resolved, 'utf8');
+          if (originalContent.includes(String.fromCharCode(0))) throw new Error('Binary files are not supported.');
+
+          if (route === '/api/smart-fix/read-file') {
+            return send(res, 200, {
+              path: relative.split(path.sep).join('/'),
+              content: originalContent,
+              readOnly: true
+            });
+          }
+
+          if (typeof body.diagnosis !== 'string' || !body.diagnosis.trim() || body.diagnosis.length > 20000) {
+            return send(res, 400, { error: 'Provide a diagnosis of up to 20000 characters.' });
+          }
+
+
+          const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
+
+          const prompt = [
+            'You are DevMate, a careful software repair assistant.',
+            'Return ONLY valid JSON. No Markdown and no explanation.',
+            'Required JSON format:',
+            '{"patches":[{"find":"EXACT ORIGINAL TEXT","replace":"CORRECTED TEXT"}]}',
+            'Generate targeted patches, NEVER rewrite the complete file.',
+            'Each find string must match exactly once in the original file.',
+            'Keep patches small and preserve unrelated code.',
+            'Do not add secrets, telemetry, external network calls or destructive operations.',
+            'If no genuine fix is needed, return {"patches":[]}.',
+            '',
+            'DIAGNOSIS:',
+            body.diagnosis,
+            '',
+            'FILE PATH:',
+            body.path,
+            '',
+            'ORIGINAL FILE:',
+            originalContent
+          ].join('\n');
+
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 30000);
+
+          try {
+            const aiResponse = await fetch('http://127.0.0.1:11434/api/generate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model,
+                prompt,
+                format: 'json',
+                stream: false,
+                options: {
+                  temperature: 0,
+                  num_ctx: 8192,
+                  num_predict: 1200
+                }
+              }),
+              signal: controller.signal
+            });
+
+            const result = await aiResponse.json().catch(() => ({}));
+
+            if (!aiResponse.ok) {
+              return send(res, 502, {
+                error: result.error || 'Ollama request failed.'
+              });
+            }
+
+            if (typeof result.response !== 'string' || !result.response.trim()) {
+              return send(res, 502, {
+                error: 'Ollama returned an empty patch.'
+              });
+            }
+
+            let patchData;
+
+            try {
+              let raw = result.response.trim();
+              const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+              if (fenced) raw = fenced[1].trim();
+              patchData = JSON.parse(raw);
+            } catch (error) {
+              return send(res, 422, {
+                error: 'AI returned invalid patch JSON. No file was changed.'
+              });
+            }
+
+            if (
+              !patchData ||
+              !Array.isArray(patchData.patches) ||
+              patchData.patches.length > 10
+            ) {
+              return send(res, 422, {
+                error: 'AI patch format is invalid. No file was changed.'
+              });
+            }
+
+            if (patchData.patches.length === 0) {
+              return send(res, 422, {
+                error: 'No genuine code fix was identified. No file was changed.'
+              });
+            }
+
+            let proposedContent = originalContent;
+
+            for (const patch of patchData.patches) {
+              if (
+                !patch ||
+                typeof patch.find !== 'string' ||
+                !patch.find.length ||
+                typeof patch.replace !== 'string'
+              ) {
+                return send(res, 422, {
+                  error: 'Invalid patch entry. No file was changed.'
+                });
+              }
+
+              const first = proposedContent.indexOf(patch.find);
+
+              if (
+                first === -1 ||
+                proposedContent.indexOf(patch.find, first + 1) !== -1
+              ) {
+                return send(res, 422, {
+                  error: 'Patch text must match exactly once: ' + body.path
+                });
+              }
+
+              proposedContent =
+                proposedContent.slice(0, first) +
+                patch.replace +
+                proposedContent.slice(first + patch.find.length);
+            }
+
+            const fileExtension = path.extname(body.path).toLowerCase();
+
+            if (['.js', '.cjs', '.mjs'].includes(fileExtension)) {
+              try {
+                new (require('vm').Script)(proposedContent, {
+                  filename: body.path
+                });
+                checkUndefinedIdentifiers(proposedContent, body.path);
+              } catch (error) {
+                return send(res, 422, {
+                  error: 'Patched JavaScript is invalid. No file was changed.',
+                  details: error.message
+                });
+              }
+            } else if (fileExtension === '.json') {
+              try {
+                JSON.parse(proposedContent);
+              } catch (error) {
+                return send(res, 422, {
+                  error: 'Patched JSON is invalid. No file was changed.',
+                  details: error.message
+                });
+              }
+            }
+
+            return send(res, 200, {
+              path: relative.split(path.sep).join('/'),
+              model,
+              originalContent,
+              proposedContent,
+              requiresApproval: true,
+              message: 'Targeted patch validated. No project file was changed.'
+            });
+
+          } catch (error) {
+            return send(res, 502, {
+              error: error.name === 'AbortError'
+                ? 'AI patch generation timed out after 30 seconds.'
+                : 'Cannot connect to local Ollama: ' + error.message
+            });
+          } finally {
+            clearTimeout(timeout);
+          }
+
+
+          try {
+            const aiResponse = await fetch('http://127.0.0.1:11434/api/generate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model,
+                prompt,
+                stream: false,
+                options: { temperature: 0.1, num_ctx: 8192 }
+              }),
+              signal: controller.signal
+            });
+
+            const result = await aiResponse.json().catch(() => ({}));
+            if (!aiResponse.ok) {
+              return send(res, 502, { error: result.error || 'Ollama request failed. Check Ollama and the model.' });
+            }
+            if (typeof result.response !== 'string' || !result.response.trim()) {
+              return send(res, 502, { error: 'Ollama returned an empty proposal.' });
+            }
+
+            let proposedContent = result.response.trim();
+console.log('\n=== OLLAMA RAW RESPONSE ===\n' + result.response.slice(0, 3000));
+const fencedCode = proposedContent.match(
+  /```[a-zA-Z0-9_-]*\s*([\s\S]*?)```/
+);
+
+if (fencedCode) {
+  proposedContent = fencedCode[1].trim();
+}
+            const fileExtension = path.extname(body.path).toLowerCase();
+            if (['.js', '.cjs', '.mjs'].includes(fileExtension)) {
+              try { new (require('vm').Script)(proposedContent, { filename: body.path }); checkUndefinedIdentifiers(proposedContent, body.path); }
+              catch (error) { return send(res, 422, { error: 'AI output rejected: invalid JavaScript. No file was changed.', details: error.message }); }
+            } else if (fileExtension === '.json') {
+              try { JSON.parse(proposedContent); }
+              catch (error) { return send(res, 422, { error: 'AI output rejected: invalid JSON. No file was changed.', details: error.message }); }
+            }
+            return send(res, 200, {
+              path: relative.split(path.sep).join('/'),
+              model,
+              originalContent,
+              proposedContent,
+              requiresApproval: true,
+              message: 'AI proposal only. No project file was changed.'
+            });
+          } catch (error) {
+            return send(res, 502, {
+              error: error.name === 'AbortError' ? 'Ollama request timed out.' : 'Cannot connect to local Ollama: ' + error.message
+            });
+          } finally {
+            clearTimeout(timeout);
+          }
+        }
+
+        return send(res, 404, { error: 'Smart Fix route not found.' });
+      }
       if (url.pathname === '/api/diagnose') {
         const log = typeof body.log === 'string' ? body.log : '';
 
@@ -926,5 +1204,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
+  console.log('DevMate access key loaded securely.');
+  console.log('Dashboard API authentication is enabled.');
   console.log(`DevMate v${VERSION} running on port ${PORT}`);
 });

@@ -1,3 +1,4 @@
+
 'use strict';
 
 const { spawnSync } = require('child_process');
@@ -9,16 +10,27 @@ const VERSION = '0.5.0';
 const args = process.argv.slice(2);
 const command = args[0];
 
-function runNpm(npmArgs, capture = false) {
-  const result = spawnSync(
-    process.platform === 'win32' ? 'npm.cmd' : 'npm',
-    npmArgs,
-    {
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-      stdio: capture ? 'pipe' : 'inherit'
-    }
+const npmCliPath = path.join(
+  path.dirname(process.execPath),
+  'node_modules',
+  'npm',
+  'bin',
+  'npm-cli.js'
+);
+
+function runNpmCli(npmArgs, options = {}) {
+  return spawnSync(
+    process.execPath,
+    [npmCliPath, ...npmArgs],
+    options
   );
+}
+
+function runNpm(npmArgs, capture = false) {
+  const result = runNpmCli(npmArgs, {
+    encoding: 'utf8',
+    stdio: capture ? 'pipe' : 'inherit'
+  });
 
   if (result.error) {
     console.error(`Could not start npm: ${result.error.message}`);
@@ -64,9 +76,8 @@ Examples:
 }
 
 function environmentDoctor() {
-  const npm = spawnSync('npm', ['--version'], {
-    encoding: 'utf8',
-    shell: process.platform === 'win32'
+  const npm = runNpmCli(['--version'], {
+    encoding: 'utf8'
   });
 
   console.log(`\nSiddhi DevTools Environment Doctor v${VERSION}`);
@@ -195,13 +206,9 @@ function projectHealth() {
 
   console.log('\nChecking installed dependency consistency...');
 
-  const result = spawnSync(
-    process.platform === 'win32' ? 'npm.cmd' : 'npm',
+  const result = runNpmCli(
     ['ls', '--depth=0', '--json'],
-    {
-      encoding: 'utf8',
-      shell: process.platform === 'win32'
-    }
+    { encoding: 'utf8' }
   );
 
   if (result.stdout) {

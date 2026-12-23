@@ -1,11 +1,13 @@
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 
 const PORT = 3217;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 let server;
+let ACCESS_KEY;
 
 async function waitForServer() {
   for (let i = 0; i < 40; i++) {
@@ -23,7 +25,7 @@ async function waitForServer() {
 async function postDiagnose(log, environment = "Auto Detect", contentType = "application/json") {
   return fetch(`${BASE_URL}/api/diagnose`, {
     method: "POST",
-    headers: { "Content-Type": contentType },
+    headers: { "Content-Type": contentType, "X-DevMate-Key": ACCESS_KEY },
     body: contentType === "application/json"
       ? JSON.stringify({ log, environment })
       : log
@@ -38,6 +40,10 @@ async function runTests() {
 
   try {
     await waitForServer();
+    ACCESS_KEY = fs.readFileSync('.devmate-access-key', 'utf8').trim();
+    if (!/^[a-f0-9]{64}$/i.test(ACCESS_KEY)) {
+      throw new Error('Invalid DevMate access key for tests');
+    }
 
     // 1. Health endpoint
     {
@@ -45,9 +51,9 @@ async function runTests() {
       const data = await response.json();
 
       assert.equal(response.status, 200);
-      assert.equal(data.status, "ok");
+      assert.equal(data.status, "healthy");
       assert.equal(data.service, "DevMate");
-      assert.equal(data.version, "1.2.0");
+      assert.equal(data.version, "1.8.0");
       console.log("PASS: Health endpoint");
     }
 
@@ -197,7 +203,7 @@ async function runTests() {
     {
       const response = await fetch(`${BASE_URL}/api/diagnose`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-DevMate-Key": ACCESS_KEY },
         body: "{invalid json"
       });
 

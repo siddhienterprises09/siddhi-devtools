@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { checkUndefinedIdentifiers } = require('./ai-patch');
 
 function createSmartFixEngine(options = {}) {
   const previews = new Map();
@@ -19,38 +20,6 @@ function createSmartFixEngine(options = {}) {
 
   function token() {
     return crypto.randomBytes(32).toString('hex');
-  }
-
-  function resolveSafe(root, relativePath) {
-    const project = path.resolve(root);
-    const target = path.resolve(project, relativePath);
-
-    if (
-      target === project ||
-      !target.startsWith(project + path.sep)
-    ) {
-      throw new Error('Invalid file path');
-    }
-
-    let current = project;
-    const parts = path.relative(project, target).split(path.sep);
-
-    for (let i = 0; i < parts.length - 1; i++) {
-      current = path.join(current, parts[i]);
-
-      if (fs.existsSync(current)) {
-        const stat = fs.lstatSync(current);
-        if (stat.isSymbolicLink()) {
-          throw new Error('Symbolic links are not allowed');
-        }
-      }
-    }
-
-    if (fs.existsSync(target) && fs.lstatSync(target).isSymbolicLink()) {
-      throw new Error('Symbolic links are not allowed');
-    }
-
-    return target;
   }
 
   function validateChanges(changes) {
@@ -73,42 +42,150 @@ function createSmartFixEngine(options = {}) {
         throw new Error('Each change requires path and text content');
       }
 
-      if (path.isAbsolute(change.path)) {
-        throw new Error('Absolute paths are not allowed');
+      const filePath = change.path;
+
+      if (!filePath || filePath.trim() !== filePath) {
+        throw new Error('Invalid file path');
       }
 
-      if (change.path.split(/[\\/]/).includes('..')) {
-        throw new Error('Parent directory traversal is not allowed');
+      if (
+        path.isAbsolute(filePath) ||
+        /^[a-zA-Z]:/.test(filePath) ||
+        /^[\\/]/.test(filePath) ||
+        filePath.includes(':')
+      ) {
+        throw new Error('Absolute, drive-relative or ADS paths are not allowed');
       }
 
-      const normalized = path.normalize(change.path);
+      if (/[\x00-\x1f<>:"|?*]/.test(filePath)) {
+        throw new Error('Invalid Windows path characters');
+      }
+
+      const parts = filePath.split(/[\\/]/);
+
+      for (const part of parts) {
+        if (
+          !part ||
+          part === '.' ||
+          part === '..' ||
+          /[. ]$/.test(part) ||
+          /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part)
+        ) {
+          throw new Error('Invalid or reserved Windows path component');
+        }
+      }
+
+      const normalized = path.normalize(filePath).toLowerCase();
 
       if (seen.has(normalized)) {
-        throw new Error('Duplicate file path: ' + normalized);
+        throw new Error('Duplicate file path: ' + filePath);
       }
 
       seen.add(normalized);
 
       if (Buffer.byteLength(change.content, 'utf8') > MAX_FILE_SIZE) {
-        throw new Error('File too large: ' + normalized);
+        throw new Error('File too large: ' + filePath);
       }
     }
+  }
+
+  function checkRoot(root) {
+    const project = path.resolve(root);
+
+    if (!fs.existsSync(project)) {
+      throw new Error('Project directory not found');
+    }
+
+    const stat = fs.lstatSync(project);
+
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(
+        'Project root must be a real directory; symbolic links are not allowed'
+      );
+    }
+
+    return project;
+  }
+
+  function resolveSafe(root, relativePath) {
+    const project = checkRoot(root);
+
+    if (typeof relativePath !== 'string' || !relativePath) {
+      throw new Error('Invalid file path');
+    }
+
+    const target = path.resolve(project, relativePath);
+
+    if (
+      target === project ||
+      !target.startsWith(project + path.sep)
+    ) {
+      throw new Error('Invalid file path');
+    }
+
+    const parts = path.relative(project, target).split(path.sep);
+    let current = project;
+
+    for (let i = 0; i < parts.length; i++) {
+      current = path.join(current, parts[i]);
+
+      if (fs.existsSync(current)) {
+        const stat = fs.lstatSync(current);
+
+        if (stat.isSymbolicLink()) {
+          throw new Error('Symbolic links are not allowed');
+        }
+
+        if (i < parts.length - 1 && !stat.isDirectory()) {
+          throw new Error('Parent path is not a directory');
+        }
+      }
+    }
+
+    return target;
+  }
+
+  function ensureSafeDirectory(root, relativePath) {
+    const project = checkRoot(root);
+    const parent = path.dirname(relativePath);
+
+    if (parent === '.') {
+      return project;
+    }
+
+    let current = project;
+
+    for (const part of parent.split(/[\\/]/)) {
+      current = path.join(current, part);
+
+      try {
+        fs.mkdirSync(current);
+      } catch (error) {
+        if (error.code !== 'EEXIST') {
+          throw error;
+        }
+      }
+
+      const stat = fs.lstatSync(current);
+
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new Error('Unsafe parent directory detected');
+      }
+    }
+
+    return current;
   }
 
   function preview(root, changes) {
     validateChanges(changes);
 
-    const project = path.resolve(root);
-
-    if (!fs.existsSync(project) || !fs.statSync(project).isDirectory()) {
-      throw new Error('Project directory not found');
-    }
+    const project = checkRoot(root);
 
     const files = changes.map(change => {
       const target = resolveSafe(project, change.path);
       const exists = fs.existsSync(target);
 
-      if (exists && !fs.statSync(target).isFile()) {
+      if (exists && !fs.lstatSync(target).isFile()) {
         throw new Error('Target is not a regular file: ' + change.path);
       }
 
@@ -116,6 +193,11 @@ function createSmartFixEngine(options = {}) {
 
       if (original && original.length > MAX_FILE_SIZE) {
         throw new Error('Existing file too large: ' + change.path);
+      }
+
+      const extension = require('path').extname(change.path).toLowerCase();
+      if (['.js', '.cjs', '.mjs'].includes(extension)) {
+        checkUndefinedIdentifiers(change.content, change.path);
       }
 
       const proposed = Buffer.from(change.content, 'utf8');
@@ -156,7 +238,9 @@ function createSmartFixEngine(options = {}) {
   function approve(previewId) {
     const item = previews.get(previewId);
 
-    if (!item) throw new Error('Preview not found or expired');
+    if (!item) {
+      throw new Error('Preview not found or expired');
+    }
 
     if (Date.now() - item.createdAt > PREVIEW_TTL) {
       previews.delete(previewId);
@@ -172,10 +256,34 @@ function createSmartFixEngine(options = {}) {
     };
   }
 
+  function atomicWrite(target, content) {
+    const directory = path.dirname(target);
+
+    const temp = path.join(
+      directory,
+      '.devmate-' + crypto.randomBytes(16).toString('hex') + '.tmp'
+    );
+
+    try {
+      fs.writeFileSync(temp, content, { flag: 'wx' });
+      fs.renameSync(temp, target);
+    } catch (error) {
+      try {
+        if (fs.existsSync(temp)) {
+          fs.unlinkSync(temp);
+        }
+      } catch (_) {}
+
+      throw error;
+    }
+  }
+
   function apply(previewId) {
     const item = previews.get(previewId);
 
-    if (!item) throw new Error('Preview not found');
+    if (!item) {
+      throw new Error('Preview not found');
+    }
 
     if (!item.approved) {
       throw new Error('Explicit approval is required');
@@ -186,7 +294,9 @@ function createSmartFixEngine(options = {}) {
       throw new Error('Preview expired');
     }
 
-    // Recheck every file before changing anything.
+    checkRoot(item.root);
+
+    // Verify every file before making any changes.
     for (const file of item.files) {
       const target = resolveSafe(item.root, file.path);
       const exists = fs.existsSync(target);
@@ -209,44 +319,34 @@ function createSmartFixEngine(options = {}) {
 
     try {
       for (const file of item.files) {
+        ensureSafeDirectory(item.root, file.path);
+
         const target = resolveSafe(item.root, file.path);
-        const directory = path.dirname(target);
+        const exists = fs.existsSync(target);
 
-        fs.mkdirSync(directory, { recursive: true });
-
-        const original = file.exists
-          ? fs.readFileSync(target)
-          : null;
-
-        const temp = path.join(
-          directory,
-          '.devmate-' + crypto.randomBytes(12).toString('hex') + '.tmp'
-        );
-
-        fs.writeFileSync(temp, file.after, {
-          encoding: 'utf8',
-          flag: 'wx'
-        });
-
-        if (original) {
-          backups.push({
-            path: file.path,
-            content: original,
-            appliedHash: file.afterHash
-          });
-        } else {
-          backups.push({
-            path: file.path,
-            content: null,
-            appliedHash: file.afterHash
-          });
+        // Recheck immediately before writing.
+        if (exists !== file.exists) {
+          throw new Error('File changed before write: ' + file.path);
         }
 
-        fs.renameSync(temp, target);
+        const original = exists ? fs.readFileSync(target) : null;
+
+        if (
+          (original ? hash(original) : null) !== file.beforeHash
+        ) {
+          throw new Error('File modified before write: ' + file.path);
+        }
+
+        backups.push({
+          path: file.path,
+          content: original,
+          appliedHash: file.afterHash
+        });
+
+        atomicWrite(target, file.after);
         written.push(file.path);
       }
 
-      // Verify every resulting file.
       for (const file of item.files) {
         const target = resolveSafe(item.root, file.path);
         const actual = fs.readFileSync(target);
@@ -271,23 +371,27 @@ function createSmartFixEngine(options = {}) {
         files: written
       };
     } catch (error) {
-      // Best-effort restoration if any write or verification fails.
-      for (const backup of backups.reverse()) {
+      let restorationErrors = 0;
+
+      for (const backup of backups.slice().reverse()) {
         try {
           const target = resolveSafe(item.root, backup.path);
 
           if (backup.content === null) {
-            if (fs.existsSync(target)) fs.unlinkSync(target);
+            if (fs.existsSync(target)) {
+              fs.unlinkSync(target);
+            }
           } else {
-            fs.writeFileSync(target, backup.content);
+            atomicWrite(target, backup.content);
           }
         } catch (_) {
-          // Preserve original error; report rollback failure below.
+          restorationErrors++;
         }
       }
 
       throw new Error(
-        'Apply failed; automatic restoration was attempted. ' +
+        'Apply failed; automatic restoration attempted. ' +
+        'Restoration errors: ' + restorationErrors + '. ' +
         error.message
       );
     }
@@ -300,12 +404,20 @@ function createSmartFixEngine(options = {}) {
       throw new Error('Rollback transaction not found');
     }
 
-    // Do not overwrite files changed after the fix was applied.
+    checkRoot(transaction.root);
+
+    // Verify all current files before restoring any.
     for (const backup of transaction.backups) {
       const target = resolveSafe(transaction.root, backup.path);
 
       if (!fs.existsSync(target)) {
         throw new Error('File missing; rollback stopped: ' + backup.path);
+      }
+
+      const stat = fs.lstatSync(target);
+
+      if (!stat.isFile() || stat.isSymbolicLink()) {
+        throw new Error('Unsafe rollback target: ' + backup.path);
       }
 
       const current = fs.readFileSync(target);
@@ -323,7 +435,7 @@ function createSmartFixEngine(options = {}) {
       if (backup.content === null) {
         fs.unlinkSync(target);
       } else {
-        fs.writeFileSync(target, backup.content);
+        atomicWrite(target, backup.content);
       }
     }
 
