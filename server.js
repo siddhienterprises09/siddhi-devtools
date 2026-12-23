@@ -15,13 +15,17 @@ const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 
 const ACCESS_KEY_FILE = path.join(ROOT, '.devmate-access-key');
-let DEVMATE_ACCESS_KEY = '';
+let DEVMATE_ACCESS_KEY = process.env.DEVMATE_ACCESS_KEY || '';
 
-if (fs.existsSync(ACCESS_KEY_FILE)) {
+if (!DEVMATE_ACCESS_KEY && fs.existsSync(ACCESS_KEY_FILE)) {
   DEVMATE_ACCESS_KEY = fs.readFileSync(ACCESS_KEY_FILE, 'utf8').trim();
 }
 
 if (!/^[a-f0-9]{64}$/i.test(DEVMATE_ACCESS_KEY)) {
+  if (process.env.DEVMATE_ACCESS_KEY) {
+    throw new Error('Invalid DEVMATE_ACCESS_KEY format.');
+  }
+
   DEVMATE_ACCESS_KEY = crypto.randomBytes(32).toString('hex');
   fs.writeFileSync(ACCESS_KEY_FILE, DEVMATE_ACCESS_KEY, { mode: 0o600 });
 }
