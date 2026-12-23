@@ -29,7 +29,7 @@ if (!/^[a-f0-9]{64}$/i.test(DEVMATE_ACCESS_KEY)) {
   DEVMATE_ACCESS_KEY = crypto.randomBytes(32).toString('hex');
   fs.writeFileSync(ACCESS_KEY_FILE, DEVMATE_ACCESS_KEY, { mode: 0o600 });
 }
-const VERSION = '1.8.0';
+const VERSION = '1.8.6';
 
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_ZIP = 5 * 1024 * 1024;

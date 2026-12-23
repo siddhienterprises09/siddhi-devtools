@@ -1134,7 +1134,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log('\nDevMate Local Agent v1.9.0');
+  console.log('\nDevMate Local Agent v1.9.1');
   console.log(`Running: http://${HOST}:${PORT}`);
   console.log('\nAccess token loaded successfully. Value hidden.');
   console.log('\nPress Ctrl+C to stop.\n');

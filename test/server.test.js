@@ -53,7 +53,7 @@ async function runTests() {
       assert.equal(response.status, 200);
       assert.equal(data.status, "healthy");
       assert.equal(data.service, "DevMate");
-      assert.equal(data.version, "1.8.0");
+      assert.equal(data.version, "1.8.6");
       console.log("PASS: Health endpoint");
     }
 
