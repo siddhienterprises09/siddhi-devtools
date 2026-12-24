@@ -378,6 +378,11 @@ function printDiagnosis(result) {
 }
 
 function readDoctorInput(doctorArgs) {
+  if (doctorArgs[0] === '--help' || doctorArgs[0] === '-h') {
+    console.log('Usage: siddhi doctor [log-file] OR siddhi doctor --text <error>');
+    console.log('Example: siddhi doctor --text Cannot find module express');
+    return;
+  }
   if (doctorArgs[0] === '--text') {
     printDiagnosis(diagnose(doctorArgs.slice(1).join(' ')));
     return;
