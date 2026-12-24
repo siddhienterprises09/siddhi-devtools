@@ -22,7 +22,7 @@
   "author": "Siddhi Enterprises",
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": "^20.19.0 || ^22.13.0 || >=24"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
