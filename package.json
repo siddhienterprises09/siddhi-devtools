@@ -28,5 +28,9 @@
     "adm-zip": "^0.6.1",
     "eslint-scope": "^9.1.3",
     "espree": "^11.2.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/siddhienterprises09/siddhi-devtools.git"
   }
 }

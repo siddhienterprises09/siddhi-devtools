@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '0.5.0';
+const VERSION = require('../package.json').version;
 const args = process.argv.slice(2);
 const command = args[0];
 

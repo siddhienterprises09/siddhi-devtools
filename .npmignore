@@ -1,0 +1,15 @@
+node_modules/
+.git/
+.env
+.env.*
+.devmate-access-key
+audit-archive-20261224/
+DevMate-Integration-Update/
+.github/
+*-backup*.js
+*.bak
+*.backup
+*.tmp
+*.zip
+*.txt
+*.security-backup
