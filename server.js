@@ -1342,8 +1342,16 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`DevMate v${VERSION} running on port ${PORT}`);
   if (dbPool) {
     dbPool.query('SELECT 1')
-      .then(() => console.log('PostgreSQL connection verified.'))
-      .catch(() => console.error('PostgreSQL connection failed; check Render database configuration.'));
+      .then(() => {
+        console.log('PostgreSQL connection verified.');
+        const schema = fs.readFileSync(
+          path.join(__dirname, 'database', 'schema.sql'),
+          'utf8'
+        );
+        return dbPool.query(schema);
+      })
+      .then(() => console.log('PostgreSQL database schema initialized.'))
+      .catch(() => console.error('PostgreSQL initialization failed; check database configuration and schema.'));
   } else {
     console.log('PostgreSQL DATABASE_URL is not configured.');
   }
