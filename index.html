@@ -43,6 +43,52 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080f1d;padding:13px;
 .metric strong{display:block;font-size:23px;margin-top:7px}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:25px;border-top:1px solid var(--line)}
 small{color:var(--muted)}
+/* DevMate Account - Premium UI */
+#accountPanel {
+  width: min(760px, calc(100% - 32px));
+  margin: 22px auto;
+  padding: 22px 26px;
+  border-radius: 16px;
+  background: #111a2c;
+  border: 1px solid #304365;
+  box-shadow: 0 10px 30px rgba(0,0,0,.18);
+}
+
+#accountPanel h2 {
+  margin-top: 0;
+  font-size: 21px;
+}
+
+#accountPanel .action-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#accountPanel .action-row button {
+  width: auto !important;
+  min-width: 110px;
+  padding: 10px 20px;
+  border-radius: 9px;
+}
+
+#accountPanel #logoutBtn {
+  background: #263750;
+  border: 1px solid #49658b;
+  color: #edf3ff;
+}
+
+#accountPanel #accountStatus {
+  color: #b7c9e8;
+  margin: 12px 0 16px;
+}
+
+#accountPanel #accountMessage {
+  color: #39d6a0;
+  margin-bottom: 0;
+}
+
 </style>
 </head>
 <body>
@@ -723,51 +769,6 @@ function setupPasswordToggle(inputId, buttonId) {
 
 setupPasswordToggle('loginPassword', 'toggleLoginPassword');
 setupPasswordToggle('registerPassword', 'toggleRegisterPassword');
-/* DevMate Account - Premium UI */
-#accountPanel {
-  width: min(760px, calc(100% - 32px));
-  margin: 22px auto;
-  padding: 22px 26px;
-  border-radius: 16px;
-  background: #111a2c;
-  border: 1px solid #304365;
-  box-shadow: 0 10px 30px rgba(0,0,0,.18);
-}
-
-#accountPanel h2 {
-  margin-top: 0;
-  font-size: 21px;
-}
-
-#accountPanel .action-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-#accountPanel .action-row button {
-  width: auto !important;
-  min-width: 110px;
-  padding: 10px 20px;
-  border-radius: 9px;
-}
-
-#accountPanel #logoutBtn {
-  background: #263750;
-  border: 1px solid #49658b;
-  color: #edf3ff;
-}
-
-#accountPanel #accountStatus {
-  color: #b7c9e8;
-  margin: 12px 0 16px;
-}
-
-#accountPanel #accountMessage {
-  color: #39d6a0;
-  margin-bottom: 0;
-}
 </script>
 </body>
 </html>
