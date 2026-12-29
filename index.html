@@ -69,7 +69,7 @@ small{color:var(--muted)}
 
     <label>Password</label>
     <input id="loginPassword" type="password" maxlength="128" autocomplete="current-password" required placeholder="Enter password">
-
+<button type="button" class="secondary" id="toggleLoginPassword">Show Password</button>
     <button type="submit" id="loginSubmitBtn">Login</button>
   </form>
 
@@ -79,7 +79,7 @@ small{color:var(--muted)}
 
     <label>Password (minimum 12 characters)</label>
     <input id="registerPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required placeholder="Create a strong password">
-
+<button type="button" class="secondary" id="toggleRegisterPassword">Show Password</button>
     <button type="submit" id="registerSubmitBtn">Create Account</button>
   </form>
 
@@ -710,6 +710,19 @@ refreshAccount().catch(error => {
   $('accountStatus').textContent = 'Account service unavailable.';
   $('accountMessage').textContent = error.message;
 });
+function setupPasswordToggle(inputId, buttonId) {
+  const input = $(inputId);
+  const button = $(buttonId);
+
+  button.addEventListener('click', () => {
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    button.textContent = showing ? 'Show Password' : 'Hide Password';
+  });
+}
+
+setupPasswordToggle('loginPassword', 'toggleLoginPassword');
+setupPasswordToggle('registerPassword', 'toggleRegisterPassword');
 </script>
 </body>
 </html>
