@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="DevMate helps developers diagnose build errors, inspect project health and prepare safer, reviewed code fixes.">
+<meta name="theme-color" content="#080d18">
+<title>DevMate — Build Better. Fix Smarter.</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#101a2b;--panel2:#142239;--line:#263b5b;--text:#edf4ff;--muted:#a5b5ce;--blue:#79a8ff;--green:#43d6a4}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 12% 0%,rgba(53,105,190,.18),transparent 34rem),radial-gradient(ellipse at 90% 12%,rgba(65,91,160,.12),transparent 30rem),var(--bg);color:var(--text);font:15px/1.6 Inter,system-ui,"Segoe UI",Arial,sans-serif}
+a{color:inherit;text-decoration:none}.wrap{width:min(1120px,90%);margin:auto}
+header{position:sticky;top:0;z-index:5;background:rgba(8,13,24,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(91,122,170,.22)}
+.nav{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:18px}.brand{font-size:27px;font-weight:900;letter-spacing:-1px}.brand span{color:var(--blue)}.brand small{display:block;font-size:9px;letter-spacing:2px;color:var(--muted);line-height:1.5}
+.links{display:flex;align-items:center;gap:24px;color:#bdcce2;font-size:13px}.links a:hover{color:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:10px;background:linear-gradient(135deg,#3978ed,#6595ef);font-size:13px;font-weight:800;color:#fff;border:1px solid transparent;box-shadow:0 8px 22px rgba(45,105,220,.2)}
+.btn.secondary{background:#172943;border-color:#385477;box-shadow:none}.hero{padding:88px 0 76px;display:grid;grid-template-columns:1.15fr .85fr;gap:55px;align-items:center;min-height:570px}
+.kicker{font-size:10px;letter-spacing:2px;font-weight:900;color:var(--blue)}h1{font-size:clamp(48px,7vw,78px);line-height:1.02;letter-spacing:-3.5px;margin:18px 0}h1 span{color:var(--blue)}p{color:var(--muted);line-height:1.8}.hero p{font-size:17px;max-width:580px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+.preview{padding:23px;border:1px solid rgba(101,143,204,.35);border-radius:20px;background:linear-gradient(145deg,rgba(20,34,57,.98),rgba(12,22,38,.98));box-shadow:0 25px 70px rgba(0,0,0,.32);transform:rotate(1deg)}
+.preview-top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:14px;color:#c8d8f1;font-size:12px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:7px}
+.preview-card{margin-top:15px;padding:15px;border-radius:12px;background:#0a1526;border:1px solid #263b5b}.preview-card strong{display:block;margin:6px 0}.tag{font-size:10px;color:#9fc0ff;letter-spacing:1px;font-weight:900}.line{height:7px;border-radius:8px;background:#243a5a;margin-top:9px}.line.short{width:62%}.line.mid{width:82%}
+section.content{padding:70px 0;border-top:1px solid rgba(91,122,170,.16)}.section-head{max-width:650px;margin-bottom:30px}.section-head h2{font-size:clamp(28px,4vw,40px);letter-spacing:-1px;margin:10px 0}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{padding:23px;border:1px solid rgba(72,101,145,.42);border-radius:16px;background:linear-gradient(155deg,rgba(17,29,48,.96),rgba(14,24,41,.96))}.number{font:800 12px Consolas,monospace;color:var(--blue);border:1px solid #29466e;border-radius:8px;padding:8px;display:inline-block}.card h3{margin:17px 0 7px;font-size:18px}.card p{font-size:13px;margin-bottom:0}
+.safety{display:grid;grid-template-columns:1fr 1fr;gap:18px}.safety .card{background:rgba(16,26,43,.72)}.tick{color:var(--green);font-weight:900;margin-right:8px}
+.pricing{display:grid;grid-template-columns:1fr 1fr;gap:16px}.price-card{padding:26px;border-radius:17px;border:1px solid var(--line);background:var(--panel)}.price-card.featured{border-color:#6595df;background:linear-gradient(145deg,#172b49,#101a2b)}.price-card h3{font-size:21px;margin:8px 0}.price{font-size:30px;font-weight:900;margin:12px 0}.price-card ul{padding-left:18px;color:var(--muted);line-height:2}
+.cta{padding:38px;border:1px solid rgba(101,143,204,.35);border-radius:20px;background:radial-gradient(ellipse at 90% 0%,rgba(57,120,237,.2),transparent 25rem),var(--panel);display:flex;align-items:center;justify-content:space-between;gap:25px}
+footer{border-top:1px solid rgba(91,122,170,.2);padding:28px 0;color:#8294b0;font-size:12px}.footer-inner{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
+@media(max-width:760px){.links{gap:12px}.links a:not(.btn){display:none}.hero{grid-template-columns:1fr;padding:58px 0;gap:30px}.preview{transform:none}.cards{grid-template-columns:1fr}.safety,.pricing{grid-template-columns:1fr}.cta{align-items:flex-start;flex-direction:column}h1{letter-spacing:-2.5px}}
+</style>
+</head>
+<body>
+<header><div class="wrap nav">
+  <a class="brand" href="#home">Dev<span>Mate</span><small>BY SIDDHI ENTERPRISES</small></a>
+  <nav class="links" aria-label="Main navigation">
+    <a href="#features">Features</a><a href="#safety">How it works</a><a href="#plans">Plans</a>
+    <a class="btn" href="/index.html">Get Started</a>
+  </nav>
+</div></header>
+<main>
+<div class="wrap hero" id="home">
+  <div>
+    <div class="kicker">YOUR DEVELOPMENT PARTNER</div>
+    <h1>Build better.<br><span>Fix smarter.</span></h1>
+    <p>One workspace to diagnose build errors, inspect project health and prepare code changes you can review before applying.</p>
+    <div class="actions"><a class="btn" href="/index.html">Open DevMate</a><a class="btn secondary" href="#features">Explore features</a></div>
+    <p style="font-size:12px;margin-top:22px">Developer tools by Siddhi Enterprises · Secure workspace</p>
+  </div>
+  <div class="preview" aria-label="Illustrative DevMate workspace preview">
+    <div class="preview-top"><strong>DevMate Workspace</strong><span><i class="dot"></i>Workspace preview</span></div>
+    <div class="preview-card"><span class="tag">01 / BUILD &amp; ERROR DOCTOR</span><strong>Understand the error. Find the next step.</strong><div class="line"></div><div class="line mid"></div><div class="line short"></div></div>
+    <div class="preview-card"><span class="tag">02 / PROJECT SCANNER</span><strong>Review project health findings</strong><div class="line mid"></div><div class="line short"></div></div>
+    <div class="preview-card"><span class="tag">03 / SMART FIX WORKFLOW</span><strong>Preview → Approve → Apply</strong><div class="line"></div><div class="line mid"></div></div>
+  </div>
+</div>
+
+<section class="content" id="features"><div class="wrap">
+  <div class="section-head"><div class="kicker">WHAT DEVMATE DOES</div><h2>Three tools. One focused workspace.</h2><p>Move from an unclear error to a more informed next step, with project inspection and a review-first fix workflow.</p></div>
+  <div class="cards">
+    <article class="card"><span class="number">01</span><h3>Build &amp; Error Doctor</h3><p>Paste build, dependency or runtime logs. Get an organized diagnosis and suggested next steps.</p></article>
+    <article class="card"><span class="number">02</span><h3>Project Health Scanner</h3><p>Submit a supported project ZIP for static inspection of project files and potential issues. Code is not executed by the scanner.</p></article>
+    <article class="card"><span class="number">03</span><h3>Reviewed Smart Fix</h3><p>Prepare a proposed change, inspect its preview, approve it explicitly, then apply and verify. Rollback is available for supported transactions.</p></article>
+  </div>
+</div></section>
+
+<section class="content" id="safety"><div class="wrap">
+  <div class="section-head"><div class="kicker">REVIEW BEFORE APPLYING</div><h2>You stay in control of code changes.</h2><p>DevMate is designed to keep diagnosis and proposed changes visible before you decide what to do next.</p></div>
+  <div class="safety">
+    <div class="card"><h3><span class="tick">✓</span>Read-only project diagnosis</h3><p>Local project diagnosis inspects supported files without intentionally changing them or running project commands.</p></div>
+    <div class="card"><h3><span class="tick">✓</span>Preview before approval</h3><p>Review the proposed file content before approving a Smart Fix operation.</p></div>
+    <div class="card"><h3><span class="tick">✓</span>Separate apply action</h3><p>Applying a change is a separate step and requires explicit approval.</p></div>
+    <div class="card"><h3><span class="tick">✓</span>Rollback support</h3><p>For successfully recorded Smart Fix transactions, the workspace provides a rollback action.</p></div>
+  </div>
+</div></section>
+
+<section class="content" id="plans"><div class="wrap">
+  <div class="section-head"><div class="kicker">ACCESS</div><h2>Start with DevMate.</h2><p>Choose the available workspace access. Paid plan details will be announced when subscriptions are ready.</p></div>
+  <div class="pricing">
+    <article class="price-card"><span class="tag">GET STARTED</span><h3>Current Workspace</h3><div class="price">Sign in</div><p>Access the DevMate workspace with your account.</p><ul><li>Build &amp; Error Doctor</li><li>Project Scanner</li><li>Local Project &amp; Smart Fix tools</li></ul><a class="btn" href="/index.html">Login / Create Account</a></article>
+    <article class="price-card featured"><span class="tag">COMING LATER</span><h3>DevMate Pro</h3><div class="price">Coming soon</div><p>Pro features, limits and pricing will be published after the subscription system is ready.</p><ul><li>Plan details to be announced</li><li>Pricing to be announced</li><li>No payment is being requested on this page</li></ul><a class="btn secondary" href="#contact">Ask about Pro</a></article>
+  </div>
+</div></section>
+
+<section class="content" id="contact"><div class="wrap"><div class="cta"><div><div class="kicker">READY TO GET STARTED?</div><h2 style="font-size:30px;margin:8px 0">Open your DevMate workspace.</h2><p style="margin:0">Login or create an account to continue. Contact details will be added before public promotion.</p></div><a class="btn" href="/index.html">Get Started</a></div></div></section>
+</main>
+<footer><div class="wrap footer-inner"><span>© Siddhi Enterprises · DevMate Developer Platform</span><span><a href="#contact">Contact</a> · <a href="/index.html">Workspace Login</a></span></div></footer>
+</body>
+</html>

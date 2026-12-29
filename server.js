@@ -1038,7 +1038,22 @@ const server = http.createServer(async (req, res) => {
       timestamp: new Date().toISOString()
     });
   }
+  if (req.method === 'GET' && url.pathname === '/marketing.html') {
+    const marketingPath = path.join(ROOT, 'marketing.html');
 
+    if (!fs.existsSync(marketingPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      return res.end('DevMate marketing page not found.');
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff'
+    });
+
+    return fs.createReadStream(marketingPath).pipe(res);
+  }
   if (req.method === 'GET' &&
       (url.pathname === '/' || url.pathname === '/index.html')) {
     const indexPath = path.join(ROOT, 'index.html');
