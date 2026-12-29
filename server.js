@@ -5,9 +5,12 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { diagnoseProject } = require('./bin/project-diagnose');
 const { createSmartFixEngine } = require('./bin/smart-fix');
+const { Pool } = require('pg');
+const dbPool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5, connectionTimeoutMillis: 10000 }) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
 const smartFix = createSmartFixEngine();
 
@@ -194,6 +197,72 @@ function rateLimit(req, res) {
   }
 
   return true;
+}
+
+function isLoopbackRequest(req) {
+  const address = String(req.socket.remoteAddress || '').toLowerCase();
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+function openWindowsPicker(kind, initialDirectory) {
+  return new Promise((resolve, reject) => {
+    if (process.platform !== 'win32') {
+      return reject(new Error('Windows Browse is available only in the local Windows app.'));
+    }
+
+    const powershell = path.join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    );
+
+    const script = kind === 'folder'
+      ? "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::EnableVisualStyles(); $owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedToolWindow; $owner.Size = New-Object System.Drawing.Size(1,1); $owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen; $owner.Show(); $owner.Activate(); [System.Windows.Forms.Application]::DoEvents(); $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Select your project folder'; $d.ShowNewFolderButton = $false; if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Write($d.SelectedPath) }"
+      : "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::EnableVisualStyles(); $owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedToolWindow; $owner.Size = New-Object System.Drawing.Size(1,1); $owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen; $owner.Show(); $owner.Activate(); [System.Windows.Forms.Application]::DoEvents(); $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Select a project source file'; $d.InitialDirectory = $env:DEVMATE_PICKER_ROOT; $d.Filter = 'Source and configuration files (*.*)|*.*'; $d.CheckFileExists = $true; $d.Multiselect = $false; if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Write($d.FileName) }";
+
+    const child = spawn(powershell, [
+      '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script
+    ], {
+      windowsHide: false,
+      env: Object.assign({}, process.env, {
+        DEVMATE_PICKER_ROOT: initialDirectory || ''
+      }),
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        child.kill();
+        reject(new Error('Windows picker timed out.'));
+      }
+    }, 120000);
+
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error('Could not open Windows picker: ' + error.message));
+    });
+    child.on('close', code => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code !== 0) {
+        return reject(new Error((stderr.trim() || 'Windows picker failed.').slice(0, 500)));
+      }
+      resolve(stdout.trim());
+    });
+  });
 }
 
 function readBody(req, res) {
@@ -805,6 +874,66 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (
+    req.method === 'GET' &&
+    (url.pathname === '/api/local-picker/folder' || url.pathname === '/api/local-picker/file')
+  ) {
+    if (!rateLimit(req, res)) return;
+    if (!isLoopbackRequest(req)) {
+      return send(res, 403, {
+        success: false,
+        error: 'Windows picker is restricted to this computer. Use the online folder upload on Render.'
+      });
+    }
+
+    try {
+      if (url.pathname === '/api/local-picker/folder') {
+        const selectedPath = await openWindowsPicker('folder');
+        if (!selectedPath) {
+          return send(res, 200, { success: true, cancelled: true });
+        }
+        const realPath = fs.realpathSync(selectedPath);
+        if (!fs.statSync(realPath).isDirectory()) {
+          return send(res, 400, { success: false, error: 'Selected path is not a folder.' });
+        }
+        return send(res, 200, { success: true, path: realPath });
+      }
+
+      const requestedRoot = url.searchParams.get('projectPath') || '';
+      if (!path.isAbsolute(requestedRoot) || !fs.existsSync(requestedRoot)) {
+        return send(res, 400, { success: false, error: 'Enter or browse to a valid project folder first.' });
+      }
+      const projectRoot = fs.realpathSync(requestedRoot);
+      if (!fs.statSync(projectRoot).isDirectory()) {
+        return send(res, 400, { success: false, error: 'Project path is not a folder.' });
+      }
+
+      const selectedFile = await openWindowsPicker('file', projectRoot);
+      if (!selectedFile) {
+        return send(res, 200, { success: true, cancelled: true });
+      }
+
+      const realFile = fs.realpathSync(selectedFile);
+      const relativePath = path.relative(projectRoot, realFile);
+      if (!relativePath || relativePath === '..' || relativePath.startsWith('..' + path.sep) || path.isAbsolute(relativePath)) {
+        return send(res, 403, { success: false, error: 'Select a file inside the chosen project folder.' });
+      }
+      const stat = fs.statSync(realFile);
+      if (!stat.isFile() || stat.size > MAX_FILE_SIZE) {
+        return send(res, 400, { success: false, error: 'Select a regular source file no larger than 1 MB.' });
+      }
+      return send(res, 200, {
+        success: true,
+        relativePath: relativePath.split(path.sep).join('/')
+      });
+    } catch (error) {
+      return send(res, 500, {
+        success: false,
+        error: error.message || 'Windows picker failed.'
+      });
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return send(res, 200, {
       success: true,
@@ -846,7 +975,7 @@ const server = http.createServer(async (req, res) => {
 
   if (
     req.method === 'POST' &&
-    (url.pathname === '/api/diagnose' || url.pathname === '/api/scan' || url.pathname === '/api/local-diagnose' || url.pathname.startsWith('/api/smart-fix/'))
+    (url.pathname === '/api/diagnose' || url.pathname === '/api/scan' || url.pathname === '/api/local-diagnose' || url.pathname === '/api/local-ai-test' || url.pathname.startsWith('/api/smart-fix/'))
   ) {
     if (!rateLimit(req, res)) return;
 
@@ -870,6 +999,59 @@ const server = http.createServer(async (req, res) => {
           success: false,
           error: 'Invalid JSON request body.'
         });
+      }
+
+
+      if (url.pathname === '/api/local-ai-test') {
+        const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 45000);
+
+        try {
+          const response = await fetch('http://127.0.0.1:11434/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              prompt: 'Reply with exactly: DEVMATE LOCAL AI OK',
+              stream: false,
+              options: { temperature: 0, num_predict: 30 }
+            }),
+            signal: controller.signal
+          });
+
+          const result = await response.json().catch(() => ({}));
+
+          if (!response.ok) {
+            return send(res, 502, {
+              success: false,
+              error: result.error || 'Ollama request failed.'
+            });
+          }
+
+          if (typeof result.response !== 'string' || !result.response.trim()) {
+            return send(res, 502, {
+              success: false,
+              error: 'Ollama returned an empty response.'
+            });
+          }
+
+          return send(res, 200, {
+            success: true,
+            status: 'connected',
+            model,
+            response: result.response.trim()
+          });
+        } catch (error) {
+          return send(res, 502, {
+            success: false,
+            error: error.name === 'AbortError'
+              ? 'Local AI test timed out after 45 seconds.'
+              : 'Cannot connect to local Ollama: ' + error.message
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
       }
 
       if (url.pathname === '/api/local-diagnose') {
@@ -973,7 +1155,7 @@ const server = http.createServer(async (req, res) => {
           ].join('\n');
 
           const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 30000);
+          const timeout = setTimeout(() => controller.abort(), 120000);
 
           try {
             const aiResponse = await fetch('http://127.0.0.1:11434/api/generate', {
@@ -1104,7 +1286,7 @@ const server = http.createServer(async (req, res) => {
           } catch (error) {
             return send(res, 502, {
               error: error.name === 'AbortError'
-                ? 'AI patch generation timed out after 30 seconds.'
+                ? 'AI patch generation timed out after 120 seconds.'
                 : 'Cannot connect to local Ollama: ' + error.message
             });
           } finally {
@@ -1112,59 +1294,6 @@ const server = http.createServer(async (req, res) => {
           }
 
 
-          try {
-            const aiResponse = await fetch('http://127.0.0.1:11434/api/generate', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                model,
-                prompt,
-                stream: false,
-                options: { temperature: 0.1, num_ctx: 8192 }
-              }),
-              signal: controller.signal
-            });
-
-            const result = await aiResponse.json().catch(() => ({}));
-            if (!aiResponse.ok) {
-              return send(res, 502, { error: result.error || 'Ollama request failed. Check Ollama and the model.' });
-            }
-            if (typeof result.response !== 'string' || !result.response.trim()) {
-              return send(res, 502, { error: 'Ollama returned an empty proposal.' });
-            }
-
-            let proposedContent = result.response.trim();
-console.log('\n=== OLLAMA RAW RESPONSE ===\n' + result.response.slice(0, 3000));
-const fencedCode = proposedContent.match(
-  /```[a-zA-Z0-9_-]*\s*([\s\S]*?)```/
-);
-
-if (fencedCode) {
-  proposedContent = fencedCode[1].trim();
-}
-            const fileExtension = path.extname(body.path).toLowerCase();
-            if (['.js', '.cjs', '.mjs'].includes(fileExtension)) {
-              try { new (require('vm').Script)(proposedContent, { filename: body.path }); checkUndefinedIdentifiers(proposedContent, body.path); }
-              catch (error) { return send(res, 422, { error: 'AI output rejected: invalid JavaScript. No file was changed.', details: error.message }); }
-            } else if (fileExtension === '.json') {
-              try { JSON.parse(proposedContent); }
-              catch (error) { return send(res, 422, { error: 'AI output rejected: invalid JSON. No file was changed.', details: error.message }); }
-            }
-            return send(res, 200, {
-              path: relative.split(path.sep).join('/'),
-              model,
-              originalContent,
-              proposedContent,
-              requiresApproval: true,
-              message: 'AI proposal only. No project file was changed.'
-            });
-          } catch (error) {
-            return send(res, 502, {
-              error: error.name === 'AbortError' ? 'Ollama request timed out.' : 'Cannot connect to local Ollama: ' + error.message
-            });
-          } finally {
-            clearTimeout(timeout);
-          }
         }
 
         return send(res, 404, { error: 'Smart Fix route not found.' });
@@ -1211,4 +1340,11 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('DevMate access key loaded securely.');
   console.log('Dashboard API authentication is enabled.');
   console.log(`DevMate v${VERSION} running on port ${PORT}`);
+  if (dbPool) {
+    dbPool.query('SELECT 1')
+      .then(() => console.log('PostgreSQL connection verified.'))
+      .catch(() => console.error('PostgreSQL connection failed; check Render database configuration.'));
+  } else {
+    console.log('PostgreSQL DATABASE_URL is not configured.');
+  }
 });

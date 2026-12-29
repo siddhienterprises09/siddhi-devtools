@@ -28,7 +28,15 @@ const COMMON_GLOBALS = new Set([
   'parseInt', 'parseFloat', 'isNaN', 'isFinite',
   'NaN', 'Infinity', 'undefined', 'eval',
   'decodeURI', 'decodeURIComponent',
-  'encodeURI', 'encodeURIComponent'
+  'encodeURI', 'encodeURIComponent',
+  'window', 'document', 'navigator', 'location', 'history', 'screen',
+  'localStorage', 'sessionStorage', 'performance', 'crypto',
+  'requestAnimationFrame', 'cancelAnimationFrame', 'Image', 'File', 'Blob',
+  'FormData', 'XMLHttpRequest', 'WebSocket', 'Event', 'CustomEvent',
+  'HTMLElement', 'Element', 'Node', 'MutationObserver', 'IntersectionObserver',
+  'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate',
+  'alert', 'confirm', 'prompt', 'atob', 'btoa', 'self', 'window',
+  '__DEV__', 'Platform', 'NativeModules', 'AppState', 'Dimensions', 'PixelRatio'
 ]);
 
 function checkUndefinedIdentifiers(source, filePath) {

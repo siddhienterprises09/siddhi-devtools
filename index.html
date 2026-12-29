@@ -102,12 +102,14 @@ small{color:var(--muted)}
    <p>Read-only inspection of your local project. No commands are executed and no files are changed.</p>
    <label for="localProjectPath">Project Folder Path</label>
    <input id="localProjectPath" placeholder="C:/Users/PC/my-project">
+   <button type="button" class="tab" id="browseProjectFolderBtn" onclick="browseLocalProjectFolder()">Browse Project Folder</button>
    <button id="localDiagnoseBtn" onclick="diagnoseLocalProject()">Diagnose Local Project</button>
    <div id="localDiagnosisResult" class="result"></div>
    <div class="card">
     <h3>Local AI Smart Fix Test</h3>
     <p>Test Ollama on a selected project source file.</p>
-    <input id="aiTestFile" value="app.js" style="width:100%">
+    <input id="aiTestFile" value="app/build.gradle" style="width:100%">
+    <button type="button" class="tab" id="browseSourceFileBtn" onclick="browseLocalSourceFile()">Browse Source File</button>
     <button type="button" class="tab" onclick="testLocalAI()">Test Local AI</button>
    </div>
 
@@ -338,7 +340,7 @@ function renderScan(data) {
  $('scanResult').innerHTML = html;
 }
 
-async function diagnoseLocalProject() {
+async function browseLocalProjectFolder() { const btn = $('browseProjectFolderBtn'); try {  btn.disabled = true;  btn.textContent = 'Opening folder picker...';  const data = await api('/api/local-picker/folder');  if (data.cancelled) return;  if (!data.path) throw new Error('No folder was selected.');  $('localProjectPath').value = data.path;  $('localDiagnosisResult').innerHTML = '<p>Project folder selected. You can now run diagnosis.</p>'; } catch (e) {  alert('Browse Folder: ' + e.message); } finally {  btn.disabled = false;  btn.textContent = 'Browse Project Folder'; }}async function browseLocalSourceFile() { const btn = $('browseSourceFileBtn'); const projectPath = $('localProjectPath').value.trim(); if (!projectPath) {  alert('Browse or enter the project folder first.');  $('localProjectPath').focus();  return; } try {  btn.disabled = true;  btn.textContent = 'Opening file picker...';  const data = await api('/api/local-picker/file?projectPath=' + encodeURIComponent(projectPath));  if (data.cancelled) return;  if (!data.relativePath) throw new Error('No source file was selected.');  $('aiTestFile').value = data.relativePath; } catch (e) {  alert('Browse Source File: ' + e.message); } finally {  btn.disabled = false;  btn.textContent = 'Browse Source File'; }}async function diagnoseLocalProject() {
  const projectPath = $('localProjectPath').value.trim();
  const btn = $('localDiagnoseBtn');
  const output = $('localDiagnosisResult');
@@ -536,16 +538,29 @@ async function rollbackSmartFix() {
 
 
 async function testLocalAI() {
- const projectPath = $('localProjectPath').value.trim();
- const relativePath = $('aiTestFile').value.trim();
- if (!projectPath) return alert('Enter the project folder path first.');
- if (!relativePath) return alert('Enter a relative file path.');
  const btn = document.activeElement;
- if (btn && btn.tagName === 'BUTTON') { btn.disabled = true; btn.textContent = 'AI working...'; }
+
+ if (btn && btn.tagName === 'BUTTON') {
+  btn.disabled = true;
+  btn.textContent = 'Testing Local AI...';
+ }
+
  try {
-  await prepareSmartFixFromDiagnosis(relativePath, 'Inspect this source file carefully. Identify and fix only a demonstrable bug. For the disposable app.js test, add(a, b) incorrectly subtracts instead of adding; replace the minus operator with plus. Preserve all unrelated code.');
+  const data = await smartFixRequest('/api/local-ai-test', {});
+  showSmartFixResult('Local AI connection successful', {
+   status: data.status,
+   model: data.model,
+   response: data.response
+  }, true);
+ } catch (e) {
+  showSmartFixResult('Local AI test failed', {
+   error: e.message
+  }, false);
  } finally {
-  if (btn && btn.tagName === 'BUTTON') { btn.disabled = false; btn.textContent = 'Test Local AI'; }
+  if (btn && btn.tagName === 'BUTTON') {
+   btn.disabled = false;
+   btn.textContent = 'Test Local AI';
+  }
  }
 }
 
