@@ -53,7 +53,38 @@ small{color:var(--muted)}
  </div>
  <div id="serverStatus" class="status">Checking server...</div>
 </header>
+<section class="panel" id="accountPanel">
+  <h2>DevMate Account</h2>
+  <p id="accountStatus">You are not logged in.</p>
 
+  <div class="action-row">
+    <button type="button" id="showLoginBtn">Login</button>
+    <button type="button" class="secondary" id="showRegisterBtn">Create Account</button>
+    <button type="button" class="danger hidden" id="logoutBtn">Logout</button>
+  </div>
+
+  <form id="loginForm">
+    <label>Email address</label>
+    <input id="loginEmail" type="email" maxlength="254" autocomplete="email" required placeholder="Enter your email">
+
+    <label>Password</label>
+    <input id="loginPassword" type="password" maxlength="128" autocomplete="current-password" required placeholder="Enter password">
+
+    <button type="submit" id="loginSubmitBtn">Login</button>
+  </form>
+
+  <form id="registerForm" class="hidden">
+    <label>Email address</label>
+    <input id="registerEmail" type="email" maxlength="254" autocomplete="email" required placeholder="Enter your email">
+
+    <label>Password (minimum 12 characters)</label>
+    <input id="registerPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required placeholder="Create a strong password">
+
+    <button type="submit" id="registerSubmitBtn">Create Account</button>
+  </form>
+
+  <p id="accountMessage" role="status" aria-live="polite"></p>
+</section>
 <nav>
  <button class="tab active" data-tab="doctor">Build & Error Doctor</button>
  <button class="tab" data-tab="scanner">Project Scanner</button>
@@ -563,7 +594,122 @@ async function testLocalAI() {
   }
  }
 }
+function showAccountForm(mode) {
+  $('loginForm').classList.toggle('hidden', mode !== 'login');
+  $('registerForm').classList.toggle('hidden', mode !== 'register');
+  $('accountMessage').textContent = '';
+}
 
+$('showLoginBtn').addEventListener('click', () => showAccountForm('login'));
+$('showRegisterBtn').addEventListener('click', () => showAccountForm('register'));
+
+async function refreshAccount() {
+  const response = await fetch('/api/auth/me', {
+    credentials: 'same-origin'
+  });
+  const data = await response.json();
+
+  if (!response.ok) throw new Error(data.error || 'Account check failed.');
+
+  const loggedIn = Boolean(data.user);
+
+  $('accountStatus').textContent = loggedIn
+    ? 'Logged in as ' + data.user.email
+    : 'You are not logged in.';
+
+  $('showLoginBtn').classList.toggle('hidden', loggedIn);
+  $('showRegisterBtn').classList.toggle('hidden', loggedIn);
+  $('logoutBtn').classList.toggle('hidden', !loggedIn);
+
+  $('loginForm').classList.toggle('hidden', loggedIn);
+  $('registerForm').classList.add('hidden');
+}
+
+$('loginForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = $('loginSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Signing in...';
+
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: $('loginEmail').value,
+        password: $('loginPassword').value
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Login failed.');
+
+    $('loginPassword').value = '';
+    await refreshAccount();
+    $('accountMessage').textContent = 'Login successful.';
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Login';
+  }
+});
+
+$('registerForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = $('registerSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Creating account...';
+
+  try {
+    const email = $('registerEmail').value;
+    const response = await fetch('/api/auth/register', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password: $('registerPassword').value
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Registration failed.');
+
+    $('registerForm').reset();
+    $('loginEmail').value = email;
+    showAccountForm('login');
+    $('accountMessage').textContent = 'Account created. Please login.';
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Create Account';
+  }
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+
+    if (!response.ok) throw new Error('Logout failed.');
+    await refreshAccount();
+    $('accountMessage').textContent = 'You have logged out.';
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+  }
+});
+
+refreshAccount().catch(error => {
+  $('accountStatus').textContent = 'Account service unavailable.';
+  $('accountMessage').textContent = error.message;
+});
 </script>
 </body>
 </html>
