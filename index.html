@@ -288,17 +288,96 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Premium standalone Welcome / Login screen */
+.welcome-screen {
+  position: relative; min-height: 100vh; overflow: hidden;
+  padding: 28px max(6%, calc((100% - 1160px)/2)) 34px;
+  background: radial-gradient(ellipse at 78% 48%, rgba(47,103,190,.23), transparent 34rem),
+              radial-gradient(ellipse at 8% 92%, rgba(48,183,157,.10), transparent 28rem), #080d18;
+}
+.welcome-glow { position:absolute; width:480px; height:480px; border-radius:50%;
+  right:-180px; top:15%; background:rgba(56,116,210,.10); filter:blur(70px); pointer-events:none; }
+.welcome-top { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between;
+  gap:18px; padding-bottom:22px; border-bottom:1px solid rgba(91,122,170,.2); }
+.welcome-brand { font-size:30px; font-weight:900; letter-spacing:-1.2px; line-height:1; }
+.welcome-brand span { color:var(--blue); }
+.welcome-brand small { display:block; margin-top:8px; color:var(--muted); font-size:9px; letter-spacing:2px; font-weight:800; }
+.welcome-status { color:#a9bddb; font-size:12px; border:1px solid var(--line); border-radius:99px; padding:8px 13px; background:#101a2b; }
+.online-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--green); margin-right:7px; box-shadow:0 0 12px rgba(67,214,164,.7); }
+.welcome-layout { position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1.1fr) minmax(340px,.8fr);
+  gap:clamp(35px,7vw,100px); align-items:center; max-width:1100px; min-height:calc(100vh - 112px); margin:auto; padding:42px 0; }
+.welcome-copy { max-width:570px; }
+.welcome-kicker { color:#80aaff; font-size:10px; font-weight:850; letter-spacing:2px; }
+.welcome-copy h1 { font-size:clamp(46px,6.5vw,76px); line-height:1.02; letter-spacing:-3px; margin:20px 0; }
+.welcome-copy h1 span { color:#79a8ff; }
+.welcome-copy > p { max-width:480px; font-size:16px; color:#a9bad4; line-height:1.8; }
+.welcome-points { display:grid; gap:13px; margin-top:34px; }
+.welcome-points div { display:flex; align-items:center; gap:14px; color:#dce8fb; font-size:14px; font-weight:650; }
+.welcome-points b { color:#79a8ff; font:800 11px/1 Consolas,monospace; border:1px solid #29466e; border-radius:8px; padding:9px; background:#10213a; }
+.welcome-footnote { margin-top:40px; color:#7186a5; font-size:11px; }
+.welcome-auth { background:linear-gradient(150deg,rgba(20,34,57,.98),rgba(12,22,38,.98));
+  border:1px solid rgba(101,143,204,.38); border-radius:22px; padding:clamp(22px,3vw,34px);
+  box-shadow:0 24px 70px rgba(0,0,0,.34); }
+.welcome-auth-heading h2 { margin:10px 0 4px; font-size:25px; letter-spacing:-.6px; }
+.welcome-auth-heading p { margin:0 0 18px; font-size:13px; }
+.welcome-auth #accountPanel { width:100%; margin:0; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent;
+  display:block; }
+.welcome-auth #accountPanel > h2 { display:none; }
+.welcome-auth #accountPanel #accountStatus { color:#aebfda; margin:0 0 12px; font-size:13px; }
+.welcome-auth #accountPanel .action-row { display:flex; gap:9px; margin:0 0 14px; }
+.welcome-auth #accountPanel .action-row button { flex:1 1 0; min-width:0; padding:11px 10px; }
+.welcome-auth #accountPanel form { max-width:none; margin:0; }
+.welcome-auth #accountPanel form label { margin-top:12px; }
+.welcome-auth #accountPanel form input { margin-bottom:10px; }
+.welcome-auth #accountPanel #toggleLoginPassword,
+.welcome-auth #accountPanel #toggleRegisterPassword { width:100%; margin:0 0 10px; }
+.welcome-auth #accountPanel form button[type="submit"] { width:100%; margin:3px 0 8px; min-height:45px; }
+.welcome-auth #accountPanel #accountMessage { margin:10px 0 0; }
+.welcome-legal { color:#7186a5; font-size:10px; text-align:center; margin-top:22px; }
+#appShell header { position:relative; }
+#appShell .header-brand-wrap { display:block; }
+#appShell .header-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#appShell .header-actions button { min-height:34px; padding:7px 12px; font-size:11px; }
+@media (max-width:760px) {
+  .welcome-screen { padding:20px 5%; }
+  .welcome-layout { grid-template-columns:1fr; gap:28px; padding:35px 0; }
+  .welcome-copy h1 { font-size:49px; }
+  .welcome-points { margin-top:22px; }
+  .welcome-footnote { margin-top:22px; }
+  .welcome-auth { padding:22px; }
+  #appShell header { align-items:flex-start; }
+  #appShell .header-actions { width:100%; justify-content:space-between; }
+}
+
 </style>
 </head>
 <body>
-<header>
- <div>
-  <div class="brand">Dev<span>Mate</span></div>
-  <div class="sub">Developer Problem Resolution Platform · Siddhi Enterprises</div>
- </div>
- <div id="serverStatus" class="status">Checking server...</div>
-</header>
-<section class="panel" id="accountPanel">
+<section id="welcomeScreen" class="welcome-screen">
+  <div class="welcome-glow"></div>
+  <div class="welcome-top">
+    <div class="welcome-brand">Dev<span>Mate</span><small>BY SIDDHI ENTERPRISES</small></div>
+    <div class="welcome-status"><span class="online-dot"></span> Developer workspace</div>
+  </div>
+  <div class="welcome-layout">
+    <div class="welcome-copy">
+      <span class="welcome-kicker">YOUR DEVELOPMENT PARTNER</span>
+      <h1>Build better.<br><span>Fix smarter.</span></h1>
+      <p>One workspace to diagnose build errors, inspect projects and prepare safer code fixes.</p>
+      <div class="welcome-points">
+        <div><b>01</b><span>Build &amp; Error Diagnosis</span></div>
+        <div><b>02</b><span>Project Health Scanner</span></div>
+        <div><b>03</b><span>Reviewed Smart Fix Workflow</span></div>
+      </div>
+      <div class="welcome-footnote">Secure workspace · Review before applying changes</div>
+    </div>
+    <div class="welcome-auth">
+      <div class="welcome-auth-heading">
+        <span class="welcome-kicker">WELCOME TO DEVMATE</span>
+        <h2>Access your workspace</h2>
+        <p>Login to continue, or create an account to get started.</p>
+      </div>
+      <section class="panel" id="accountPanel">
   <h2>DevMate Account</h2>
   <p id="accountStatus">You are not logged in.</p>
 
@@ -330,6 +409,21 @@ footer {
 
   <p id="accountMessage" role="status" aria-live="polite"></p>
 </section>
+      <div class="welcome-legal">© Siddhi Enterprises · DevMate Developer Platform</div>
+    </div>
+  </div>
+</section>
+
+<div id="appShell" class="hidden">
+<header>
+  <div class="header-brand-wrap">
+ <div>
+  <div class="brand">Dev<span>Mate</span></div>
+  <div class="sub">Developer Problem Resolution Platform · Siddhi Enterprises</div>
+ </div>
+ <div class="header-actions"><div id="serverStatus" class="status">Checking server...</div><button type="button" class="secondary" id="accountMenuBtn">My Account</button></div>
+</header>
+
 <nav>
  <button class="tab active" data-tab="doctor">Build & Error Doctor</button>
  <button class="tab" data-tab="scanner">Project Scanner</button>
@@ -409,6 +503,8 @@ footer {
 </main>
 
 <footer>DevMate v1.8.6 · Diagnosis → Smart Fix · © Siddhi Enterprises</footer>
+</div>
+
 
 <script>
 const $ = id => document.getElementById(id);
@@ -845,6 +941,16 @@ function showAccountForm(mode) {
   $('accountMessage').textContent = '';
 }
 
+$('accountMenuBtn').addEventListener('click', () => {
+  $('appShell').classList.add('hidden');
+  $('welcomeScreen').classList.remove('hidden');
+  $('accountMessage').textContent = '';
+});
+$('accountMenuBtn').addEventListener('click', () => {
+  $('appShell').classList.add('hidden');
+  $('welcomeScreen').classList.remove('hidden');
+  $('accountMessage').textContent = '';
+});
 $('showLoginBtn').addEventListener('click', () => showAccountForm('login'));
 $('showRegisterBtn').addEventListener('click', () => showAccountForm('register'));
 
@@ -857,6 +963,9 @@ async function refreshAccount() {
   if (!response.ok) throw new Error(data.error || 'Account check failed.');
 
   const loggedIn = Boolean(data.user);
+
+  $('welcomeScreen').classList.toggle('hidden', loggedIn);
+  $('appShell').classList.toggle('hidden', !loggedIn);
 
   $('accountStatus').textContent = loggedIn
     ? 'Logged in as ' + data.user.email
