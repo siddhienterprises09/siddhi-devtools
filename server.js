@@ -10,6 +10,7 @@ const AdmZip = require('adm-zip');
 const { diagnoseProject } = require('./bin/project-diagnose');
 const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
+const auth = require('./auth');
 const dbPool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5, connectionTimeoutMillis: 10000 }) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
 const smartFix = createSmartFixEngine();
@@ -855,7 +856,13 @@ const server = http.createServer(async (req, res) => {
 
   if (
     url.pathname.startsWith('/api/') &&
-    !(req.method === 'GET' && url.pathname === '/api/health')
+    !(req.method === 'GET' && url.pathname === '/api/health') &&
+    ![
+      '/api/auth/register',
+      '/api/auth/login',
+      '/api/auth/logout',
+      '/api/auth/me'
+    ].includes(url.pathname)
   ) {
     const suppliedKey = req.headers['x-devmate-key'];
     const suppliedBuffer = Buffer.from(
@@ -931,6 +938,83 @@ const server = http.createServer(async (req, res) => {
         success: false,
         error: error.message || 'Windows picker failed.'
       });
+    }
+  }
+
+
+  if (url.pathname.startsWith('/api/auth/')) {
+    if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
+
+    try {
+      if (req.method === 'GET' && url.pathname === '/api/auth/me') {
+        const user = await auth.currentUser(dbPool, req);
+        return send(res, 200, { success: true, user });
+      }
+
+      if (req.method !== 'POST') {
+        return send(res, 405, { success: false, error: 'Method not allowed.' });
+      }
+
+      const origin = req.headers.origin;
+      const host = req.headers.host;
+      const protocol = String(req.headers['x-forwarded-proto'] || 'http')
+        .split(',')[0].trim();
+
+      let validOrigin = false;
+      try {
+        validOrigin = Boolean(
+          origin &&
+          host &&
+          (protocol === 'http' || protocol === 'https') &&
+          new URL(origin).origin === protocol + '://' + host
+        );
+      } catch {
+        validOrigin = false;
+      }
+
+      if (!validOrigin) {
+        return send(res, 403, {
+          success: false,
+          error: 'Request origin could not be verified.'
+        });
+      }
+
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+        return send(res, 415, { success: false, error: 'Use application/json.' });
+      }
+
+      if (!rateLimit(req, res)) return;
+
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+
+      let body;
+      try { body = JSON.parse(raw); }
+      catch { return send(res, 400, { success: false, error: 'Invalid JSON.' }); }
+
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return send(res, 400, { success: false, error: 'Invalid request data.' });
+      }
+
+      if (url.pathname === '/api/auth/register') {
+        const result = await auth.register(dbPool, body.email, body.password);
+        return send(res, result.status, result);
+      }
+
+      if (url.pathname === '/api/auth/login') {
+        const result = await auth.login(dbPool, req, res, body.email, body.password);
+        return send(res, result.status, result);
+      }
+
+      if (url.pathname === '/api/auth/logout') {
+        const result = await auth.logout(dbPool, req, res);
+        return send(res, result.status, result);
+      }
+
+      return send(res, 404, { success: false, error: 'Route not found.' });
+    } catch (error) {
+      console.error('Authentication request failed:', error.message);
+      return send(res, 500, { success: false, error: 'Account request failed.' });
     }
   }
 
