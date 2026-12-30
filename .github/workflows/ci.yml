@@ -65,3 +65,45 @@ jobs:
         run: npm ci
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  windows-customer-smoke:
+    name: Windows customer setup smoke test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Run customer Windows installer
+        shell: cmd
+        run: echo.|install-windows.cmd
+      - name: Run test suite on Windows
+        run: npm test
+      - name: Verify loopback-only server binding
+        shell: pwsh
+        run: |
+          $env:HOST = "127.0.0.1"
+          $env:PORT = "3218"
+          $server = Start-Process -FilePath "node" -ArgumentList "server.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\devmate-ci-out.log" -RedirectStandardError "$env:TEMP\devmate-ci-err.log"
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              if ($server.HasExited) { throw "DevMate server exited during startup." }
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:3218/api/health" -TimeoutSec 2
+                if ($health.status -eq "healthy") { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not $ready) { throw "DevMate health endpoint did not become ready." }
+            $listener = Get-NetTCPConnection -State Listen -LocalPort 3218 -ErrorAction Stop | Select-Object -First 1
+            if ($listener.LocalAddress -ne "127.0.0.1") {
+              throw "Expected loopback-only binding, found $($listener.LocalAddress)."
+            }
+            Write-Host "PASS: Windows installer, tests, health endpoint and loopback-only binding."
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
