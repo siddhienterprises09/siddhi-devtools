@@ -78,14 +78,16 @@ function activate(context) {
       finish(new Error('Diagnosis timed out after 15 seconds.'));
     }, 15000);
 
-    const collect = (current, chunk, streamName) => {
-      const value = chunk.toString();
-      if (current.length + value.length > maxBuffer) {
+    let outputBytes = 0;
+    const collect = (current, chunk) => {
+      const chunkBytes = Buffer.byteLength(chunk);
+      if (outputBytes + chunkBytes > maxBuffer) {
         child.kill();
-        finish(new Error('CLI output exceeded the 1 MB safety limit.'));
+        finish(new Error('Combined CLI output exceeded the 1 MB safety limit.'));
         return current;
       }
-      return current + value;
+      outputBytes += chunkBytes;
+      return current + chunk.toString();
     };
 
     child.stdout.on('data', chunk => {
