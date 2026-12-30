@@ -521,8 +521,8 @@ switch (command) {
   case 'init': {
     const name = args[1];
 
-    if (!name) {
-      console.error('Usage: siddhi init <project-name>');
+    if (!name || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name)) {
+      console.error('Usage: siddhi init <project-name> (use 1-40 letters, numbers, hyphens or underscores)');
       process.exitCode = 1;
       break;
     }
@@ -535,7 +535,7 @@ switch (command) {
       break;
     }
 
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir);
 
     const pkg = {
       name,
