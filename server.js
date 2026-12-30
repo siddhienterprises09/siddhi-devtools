@@ -1565,24 +1565,30 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
       }
 
       if (url.pathname.startsWith('/api/smart-fix/')) {
+        let smartFixUserId = 'local';
+        if (dbPool) {
+          const smartFixUser = await auth.currentUser(dbPool, req);
+          if (!smartFixUser) return send(res, 401, { error: 'Login required for Smart Fix.' });
+          smartFixUserId = String(smartFixUser.id);
+        }
         const route = url.pathname;
 
         if (route === '/api/smart-fix/preview') {
-          return send(res, 200, smartFix.preview(body.projectPath, body.changes));
+          return send(res, 200, smartFix.preview(body.projectPath, body.changes, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/approve') {
           if (body.approved !== true) return send(res, 400, { error: 'Explicit approval is required.' });
-          return send(res, 200, smartFix.approve(body.previewId));
+          return send(res, 200, smartFix.approve(body.previewId, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/apply') {
-          return send(res, 200, smartFix.apply(body.previewId));
+          return send(res, 200, smartFix.apply(body.previewId, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/rollback') {
           if (body.approved !== true) return send(res, 400, { error: 'Explicit rollback approval is required.' });
-          return send(res, 200, smartFix.rollback(body.transactionId));
+          return send(res, 200, smartFix.rollback(body.transactionId, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/read-file' || route === '/api/smart-fix/ai-generate') {
