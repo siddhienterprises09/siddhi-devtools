@@ -32,7 +32,7 @@ Select a local project folder and inspect project information and potential issu
 ## Windows setup
 For the customer source ZIP, extract the complete folder and double-click install-windows.cmd. After setup completes, double-click start-devmate.cmd to open the local dashboard at http://localhost:3000.
 
-This is a local setup helper, not a signed Windows EXE installer. It installs dependencies only in the extracted DevMate folder and does not require Administrator rights. See [the full Windows setup guide](docs/INSTALL-WINDOWS.md).
+This is a local setup helper, not a signed Windows EXE installer. It installs dependencies only in the extracted DevMate folder, does not require Administrator rights, and binds the local dashboard to 127.0.0.1. See [the full Windows setup guide](docs/INSTALL-WINDOWS.md).
 
 ## Siddhi DevTools CLI
 Install the published package globally:
