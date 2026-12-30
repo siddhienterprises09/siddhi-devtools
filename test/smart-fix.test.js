@@ -1,0 +1,65 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createSmartFixEngine } = require('../bin/smart-fix');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'devmate-smart-fix-'));
+
+try {
+  const engine = createSmartFixEngine();
+  const target = path.join(root, 'sample.txt');
+  fs.writeFileSync(target, 'Original content\n');
+
+  // Preview is read-only and apply requires a separate approval.
+  const preview = engine.preview(root, [
+    { path: 'sample.txt', content: 'Updated content\n' }
+  ]);
+  assert.equal(preview.status, 'preview_ready');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
+  assert.throws(() => engine.apply(preview.previewId), /approval/i);
+
+  // Approved apply verifies the write; rollback restores the original.
+  engine.approve(preview.previewId);
+  const applied = engine.apply(preview.previewId);
+  assert.equal(applied.status, 'applied_and_verified');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Updated content\n');
+  const rolledBack = engine.rollback(applied.transactionId);
+  assert.equal(rolledBack.status, 'rolled_back');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
+
+  // Reject traversal and absolute paths before any write.
+  assert.throws(
+    () => engine.preview(root, [{ path: '../outside.txt', content: 'unsafe' }]),
+    /invalid|absolute/i
+  );
+  assert.throws(
+    () => engine.preview(root, [{ path: path.join(root, 'absolute.txt'), content: 'unsafe' }]),
+    /absolute|invalid/i
+  );
+
+  // Detect changes made after preview rather than overwriting user edits.
+  const stale = engine.preview(root, [
+    { path: 'sample.txt', content: 'Proposed content\n' }
+  ]);
+  engine.approve(stale.previewId);
+  fs.writeFileSync(target, 'User changed this file\n');
+  assert.throws(() => engine.apply(stale.previewId), /modified since preview/i);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'User changed this file\n');
+
+  // A newly created file is also removed by a verified rollback.
+  const create = engine.preview(root, [
+    { path: 'new-file.txt', content: 'Created by DevMate\n' }
+  ]);
+  engine.approve(create.previewId);
+  const created = engine.apply(create.previewId);
+  assert.equal(fs.readFileSync(path.join(root, 'new-file.txt'), 'utf8'), 'Created by DevMate\n');
+  engine.rollback(created.transactionId);
+  assert.equal(fs.existsSync(path.join(root, 'new-file.txt')), false);
+
+  console.log('Smart Fix safety and rollback tests passed.');
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
