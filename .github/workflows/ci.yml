@@ -43,6 +43,10 @@ jobs:
           node --check bin/ai-patch.js
           node --check bin/project-diagnose.js
           node --check bin/smart-fix.js
+          node --check vscode-extension/extension.js
+      - name: Validate VS Code extension manifest
+        run: |
+          node -e "const p=require('./vscode-extension/package.json'); if (!p.name || !p.engines?.vscode || !p.main || !p.contributes?.commands?.length) process.exit(1); console.log('VS Code extension manifest is valid.')"
       - name: Run test suite
         run: npm test
 
