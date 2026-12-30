@@ -50,3 +50,20 @@ CREATE INDEX IF NOT EXISTS idx_subscriptions_user
 
 CREATE INDEX IF NOT EXISTS idx_payments_user
     ON payments(user_id);
+-- DevMate Admin Role (safe additive migration)
+ALTER TABLE users
+ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'users_role_valid'
+    ) THEN
+        ALTER TABLE users
+        ADD CONSTRAINT users_role_valid
+        CHECK (role IN ('user', 'admin'));
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);

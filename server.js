@@ -942,13 +942,234 @@ const server = http.createServer(async (req, res) => {
   }
 
 
+  // Razorpay Sandbox payment APIs
+  if (url.pathname.startsWith('/api/payments/')) {
+    if (!dbPool) return send(res, 503, {success:false,error:'Payment service unavailable.'});
+    if (req.method !== 'POST') return send(res,405,{success:false,error:'Method not allowed.'});
+
+    const origin = req.headers.origin;
+    const host = req.headers.host;
+    const protocol = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+    let validOrigin = false;
+    try {
+      validOrigin = Boolean(origin && host &&
+        (protocol === 'http' || protocol === 'https') &&
+        new URL(origin).origin === protocol + '://' + host);
+    } catch {}
+
+    if (!validOrigin) return send(res,403,{success:false,error:'Request origin could not be verified.'});
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json')
+      return send(res,415,{success:false,error:'Use application/json.'});
+    if (!rateLimit(req,res)) return;
+
+    const paymentUser = await auth.currentUser(dbPool,req);
+    if (!paymentUser) return send(res,401,{
+      success:false,code:'LOGIN_REQUIRED',error:'Please log in before purchasing Pro.'
+    });
+
+    const raw = await readBody(req,res);
+    if (raw === null || res.writableEnded) return;
+    let body;
+    try { body = JSON.parse(raw); }
+    catch { return send(res,400,{success:false,error:'Invalid JSON.'}); }
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return send(res,400,{success:false,error:'Invalid request data.'});
+
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keyId || !keySecret)
+      return send(res,503,{success:false,code:'PAYMENT_NOT_CONFIGURED',
+        error:'Razorpay Sandbox keys are not configured.'});
+
+    const authorization = 'Basic ' +
+      Buffer.from(keyId + ':' + keySecret).toString('base64');
+
+    if (url.pathname === '/api/payments/create-order') {
+      const amount = 49900;
+      const receipt = ('dm_' + paymentUser.id + '_' + Date.now()).slice(0,40);
+      let order;
+
+      try {
+        const response = await fetch('https://api.razorpay.com/v1/orders',{
+          method:'POST',
+          headers:{Authorization:authorization,'Content-Type':'application/json'},
+          body:JSON.stringify({
+            amount,currency:'INR',receipt,
+            notes:{product:'DevMate Pro',user_id:String(paymentUser.id),term_days:'30'}
+          }),
+          signal:AbortSignal.timeout(20000)
+        });
+        order = await response.json().catch(()=>({}));
+        if (!response.ok || !order.id)
+          return send(res,502,{success:false,error:'Razorpay order creation failed.'});
+      } catch (error) {
+        console.error('Razorpay order error:',error.message);
+        return send(res,502,{success:false,error:'Razorpay Sandbox unavailable.'});
+      }
+
+      await dbPool.query(
+        `INSERT INTO payments
+        (user_id,provider,provider_order_id,amount_paise,currency,status)
+        VALUES ($1,'razorpay',$2,$3,'INR','pending')`,
+        [paymentUser.id,order.id,amount]
+      );
+
+      return send(res,200,{
+        success:true,keyId,orderId:order.id,amount,
+        currency:'INR',name:'Siddhi Enterprises',
+        description:'DevMate Pro - 30 days'
+      });
+    }
+
+    if (url.pathname === '/api/payments/verify') {
+      const orderId = body.orderId || body.razorpay_order_id;
+      const paymentId = body.paymentId || body.razorpay_payment_id;
+      const signature = body.signature || body.razorpay_signature;
+
+      if (
+        typeof orderId !== 'string' || !/^order_[A-Za-z0-9]+$/.test(orderId) ||
+        typeof paymentId !== 'string' || !/^pay_[A-Za-z0-9]+$/.test(paymentId) ||
+        typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)
+      ) {
+        return send(res,400,{success:false,error:'Invalid verification data.'});
+      }
+
+      const result = await dbPool.query(
+        `SELECT id,amount_paise,currency,status,provider_payment_id
+         FROM payments
+         WHERE user_id=$1 AND provider='razorpay' AND provider_order_id=$2
+         LIMIT 1`,
+        [paymentUser.id,orderId]
+      );
+      const payment = result.rows[0];
+      if (!payment) return send(res,404,{success:false,error:'Payment order not found.'});
+
+      const expected = crypto.createHmac('sha256',keySecret)
+        .update(orderId + '|' + paymentId).digest('hex');
+      const a = Buffer.from(expected,'hex');
+      const b = Buffer.from(signature,'hex');
+
+      if (a.length !== b.length || !crypto.timingSafeEqual(a,b))
+        return send(res,400,{success:false,error:'Signature verification failed.'});
+
+      if (payment.status === 'verified') {
+        if (payment.provider_payment_id !== paymentId)
+          return send(res,409,{success:false,error:'Order already used.'});
+        return send(res,200,{success:true,alreadyVerified:true,plan:'pro',days:30});
+      }
+
+      let remote;
+      try {
+        const response = await fetch(
+          'https://api.razorpay.com/v1/payments/' + encodeURIComponent(paymentId),
+          {headers:{Authorization:authorization},signal:AbortSignal.timeout(20000)}
+        );
+        remote = await response.json().catch(()=>({}));
+        if (!response.ok)
+          return send(res,502,{success:false,error:'Razorpay verification unavailable.'});
+      } catch {
+        return send(res,502,{success:false,error:'Could not contact Razorpay.'});
+      }
+
+      if (
+        remote.id !== paymentId ||
+        remote.order_id !== orderId ||
+        remote.status !== 'captured' ||
+        Number(remote.amount) !== Number(payment.amount_paise) ||
+        remote.currency !== payment.currency
+      ) {
+        return send(res,400,{success:false,error:'Payment is not captured or details do not match.'});
+      }
+
+      const client = await dbPool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [paymentUser.id]);
+        const locked = await client.query(
+          'SELECT status,provider_payment_id FROM payments WHERE id=$1 AND user_id=$2 FOR UPDATE',
+          [payment.id,paymentUser.id]
+        );
+        const current = locked.rows[0];
+
+        if (!current) throw new Error('Payment record not found.');
+        if (current.status === 'verified') {
+          await client.query('ROLLBACK');
+          if (current.provider_payment_id === paymentId)
+            return send(res,200,{success:true,alreadyVerified:true,plan:'pro',days:30});
+          return send(res,409,{success:false,error:'Order already used.'});
+        }
+
+        const updated = await client.query(
+          `UPDATE payments SET status='verified',provider_payment_id=$1
+           WHERE id=$2 AND status='pending'`,
+          [paymentId,payment.id]
+        );
+        if (updated.rowCount !== 1) throw new Error('Payment update failed.');
+
+        await client.query(
+          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at)
+           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days' FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
+          [paymentUser.id]
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(()=>{});
+        throw error;
+      } finally {
+        client.release();
+      }
+
+      return send(res,200,{
+        success:true,plan:'pro',days:30,
+        message:'DevMate Pro activated for 30 days.'
+      });
+    }
+
+    return send(res,404,{success:false,error:'Payment route not found.'});
+  }
   if (url.pathname.startsWith('/api/auth/')) {
     if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/auth/me') {
         const user = await auth.currentUser(dbPool, req);
-        return send(res, 200, { success: true, user });
+
+        if (!user) {
+          return send(res, 200, {
+            success: true,
+            user: null,
+            subscription: null
+          });
+        }
+
+        const result = await dbPool.query(
+          'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+          [user.id]
+        );
+
+        const row = result.rows[0] || null;
+        const startsAt = row && row.starts_at
+          ? new Date(row.starts_at).getTime() : 0;
+        const expiresAt = row && row.expires_at
+          ? new Date(row.expires_at).getTime() : Infinity;
+        const validPro = Boolean(
+          row && row.plan === 'pro' && row.status === 'active' &&
+          Number.isFinite(startsAt) && startsAt <= Date.now() &&
+          (expiresAt === Infinity ||
+            (Number.isFinite(expiresAt) && expiresAt > Date.now()))
+        );
+
+        return send(res, 200, {
+          success: true,
+          user,
+          subscription: {
+            plan: validPro ? 'pro' : 'free',
+            status: row ? row.status : 'inactive',
+            startsAt: row ? row.starts_at : null,
+            expiresAt: row ? row.expires_at : null,
+            isPro: validPro
+          }
+        });
       }
 
       if (req.method !== 'POST') {
@@ -1017,6 +1238,71 @@ const server = http.createServer(async (req, res) => {
       return send(res, 500, { success: false, error: 'Account request failed.' });
     }
   }
+
+
+  if (url.pathname.startsWith('/api/admin/')) {
+    if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
+
+    try {
+      const admin = await auth.currentUser(dbPool, req);
+      if (!admin) return send(res, 401, { success: false, error: 'Login required.' });
+      if (admin.role !== 'admin') return send(res, 403, { success: false, error: 'Admin access required.' });
+      if (req.method !== 'GET') return send(res, 405, { success: false, error: 'Method not allowed.' });
+
+      const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 100);
+
+      if (url.pathname === '/api/admin/overview') {
+        const result = await dbPool.query(`
+          SELECT
+            (SELECT COUNT(*) FROM users) AS total_users,
+            (SELECT COUNT(*) FROM subscriptions
+              WHERE plan='pro' AND status='active'
+              AND starts_at <= NOW() AND expires_at > NOW()) AS active_pro,
+            (SELECT COUNT(*) FROM payments) AS total_payments,
+            (SELECT COALESCE(SUM(amount_paise),0) FROM payments
+              WHERE status='verified') AS verified_revenue_paise
+        `);
+        return send(res, 200, { success: true, overview: result.rows[0] });
+      }
+
+      if (url.pathname === '/api/admin/users') {
+        const result = await dbPool.query(`
+          SELECT u.id, u.email, u.role, u.email_verified, u.created_at,
+                 s.plan, s.status, s.expires_at
+          FROM users u
+          LEFT JOIN LATERAL (
+            SELECT plan, status, expires_at
+            FROM subscriptions
+            WHERE user_id = u.id
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+          ) s ON true
+          ORDER BY u.created_at DESC
+          LIMIT $1
+        `, [limit]);
+        return send(res, 200, { success: true, users: result.rows });
+      }
+
+      if (url.pathname === '/api/admin/payments') {
+        const result = await dbPool.query(`
+          SELECT p.id, p.user_id, u.email, p.provider,
+                 p.provider_order_id, p.provider_payment_id,
+                 p.amount_paise, p.currency, p.status, p.created_at
+          FROM payments p
+          JOIN users u ON u.id = p.user_id
+          ORDER BY p.created_at DESC
+          LIMIT $1
+        `, [limit]);
+        return send(res, 200, { success: true, payments: result.rows });
+      }
+
+      return send(res, 404, { success: false, error: 'Admin endpoint not found.' });
+    } catch (error) {
+      console.error('Admin request failed:', error.message);
+      return send(res, 500, { success: false, error: 'Admin request failed.' });
+    }
+  }
+
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return send(res, 200, {
@@ -1222,6 +1508,57 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
               content: originalContent,
               readOnly: true
             });
+          }
+
+          // Pro entitlement check: protects AI code generation on the server.
+          if (route === '/api/smart-fix/ai-generate') {
+            if (!dbPool) {
+              return send(res, 503, {
+                success: false,
+                error: 'Subscription service is unavailable.'
+              });
+            }
+
+            const accessUser = await auth.currentUser(dbPool, req);
+
+            if (!accessUser) {
+              return send(res, 401, {
+                success: false,
+                code: 'LOGIN_REQUIRED',
+                error: 'Please log in to use Pro AI generation.'
+              });
+            }
+
+            const accessResult = await dbPool.query(
+              'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+              [accessUser.id]
+            );
+
+            const accessRow = accessResult.rows[0] || null;
+            const now = Date.now();
+            const startsAt = accessRow && accessRow.starts_at
+              ? new Date(accessRow.starts_at).getTime()
+              : 0;
+            const expiresAt = accessRow && accessRow.expires_at
+              ? new Date(accessRow.expires_at).getTime()
+              : Infinity;
+
+            const hasActivePro = Boolean(
+              accessRow &&
+              accessRow.plan === 'pro' &&
+              accessRow.status === 'active' &&
+              Number.isFinite(startsAt) &&
+              startsAt <= now &&
+              (expiresAt === Infinity || (Number.isFinite(expiresAt) && expiresAt > now))
+            );
+
+            if (!hasActivePro) {
+              return send(res, 403, {
+                success: false,
+                code: 'PRO_REQUIRED',
+                error: 'Active DevMate Pro subscription required for AI code generation.'
+              });
+            }
           }
 
           if (typeof body.diagnosis !== 'string' || !body.diagnosis.trim() || body.diagnosis.length > 20000) {
@@ -1448,7 +1785,20 @@ server.listen(PORT, '0.0.0.0', () => {
         );
         return dbPool.query(schema);
       })
-      .then(() => console.log('PostgreSQL database schema initialized.'))
+      .then(async () => {
+      console.log('PostgreSQL database schema initialized.');
+
+      const adminEmail = (process.env.ADMIN_EMAIL || '').trim();
+      if (adminEmail) {
+        const promoted = await dbPool.query(
+          "UPDATE users SET role='admin' WHERE lower(email)=lower($1)",
+          [adminEmail]
+        );
+        console.log('Admin account provisioning checked:', promoted.rowCount, 'matching account(s).');
+      } else {
+        console.log('ADMIN_EMAIL not configured; no admin account promoted.');
+      }
+    })
       .catch(() => console.error('PostgreSQL initialization failed; check database configuration and schema.'));
   } else {
     console.log('PostgreSQL DATABASE_URL is not configured.');

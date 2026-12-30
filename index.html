@@ -350,6 +350,13 @@ footer {
   #appShell .header-actions { width:100%; justify-content:space-between; }
 }
 
+
+#adminDashboard .admin-table-wrap { overflow-x:auto; }
+#adminDashboard table { width:100%; border-collapse:collapse; min-width:650px; font-size:12px; }
+#adminDashboard th, #adminDashboard td { padding:11px 10px; text-align:left; border-bottom:1px solid var(--line); }
+#adminDashboard th { color:#9db5d8; background:#0b1729; }
+#adminDashboard td { color:#e2ebfa; }
+#adminDashboard .admin-section { margin-top:22px; }
 </style>
 </head>
 <body>
@@ -421,8 +428,20 @@ footer {
   <div class="brand">Dev<span>Mate</span></div>
   <div class="sub">Developer Problem Resolution Platform · Siddhi Enterprises</div>
  </div>
- <div class="header-actions"><div id="serverStatus" class="status">Checking server...</div><button type="button" class="secondary" id="accountMenuBtn">My Account</button></div>
+ <div class="header-actions"><div id="serverStatus" class="status">Checking server...</div><button type="button" class="secondary hidden" id="adminMenuBtn">Admin Dashboard</button><button type="button" class="secondary" id="accountMenuBtn">My Account</button></div>
 </header>
+
+<div class="panel" id="planPanel" style="margin:16px 5% 0;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+  <div>
+    <strong>My DevMate Plan</strong>
+    <div id="planDescription" style="margin-top:5px">Checking subscription...</div>
+  </div>
+  <div id="planBadge" style="font-weight:700;padding:8px 14px;border-radius:8px;background:#e8f0fe;color:#174ea6">Checking...</div>
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <button type="button" id="buyProBtn">Buy Pro - ₹499 / 30 days</button>
+    <span id="paymentMessage" role="status" aria-live="polite"></span>
+  </div>
+</div>
 
 <nav>
  <button class="tab active" data-tab="doctor">Build & Error Doctor</button>
@@ -431,6 +450,31 @@ footer {
 </nav>
 
 <main>
+<section id="adminDashboard" class="hidden">
+ <div class="panel">
+  <div class="row">
+   <div><h1>Admin Dashboard</h1><p>Platform overview and account management.</p></div>
+   <button type="button" class="secondary" id="adminRefreshBtn">Refresh Data</button>
+  </div>
+  <div id="adminMessage" role="status" aria-live="polite"></div>
+  <div class="grid" id="adminMetrics">
+   <div class="metric"><small>Total Users</small><strong>—</strong></div>
+   <div class="metric"><small>Active Pro</small><strong>—</strong></div>
+   <div class="metric"><small>Total Payments</small><strong>—</strong></div>
+   <div class="metric"><small>Verified Revenue</small><strong>—</strong></div>
+  </div>
+  <div class="admin-section">
+   <h2>Registered Users</h2>
+   <div class="admin-table-wrap" id="adminUsers"><p>Loading users...</p></div>
+  </div>
+  <div class="admin-section">
+   <h2>Payment History</h2>
+   <div class="admin-table-wrap" id="adminPayments"><p>Loading payments...</p></div>
+  </div>
+  <p><small>Read-only administration. No account or payment records are changed here.</small></p>
+  <button type="button" class="secondary" id="adminBackBtn">Back to Workspace</button>
+ </div>
+</section>
 <section id="doctor">
  <div class="panel">
   <h1>Build & Error Doctor</h1>
@@ -466,7 +510,13 @@ footer {
 <section id="agent" class="hidden">
  <div class="panel">
   <h1>Local Project &amp; Smart Fix</h1>
-  <p>Diagnose your local project and use Ollama AI to prepare reviewed fixes through this DevMate server.</p>
+  <p>Diagnose your local project and prepare reviewed fixes through this DevMate server.</p>
+<div id="smartFixProNotice" class="card" style="border-left:4px solid #d69e36;margin:12px 0">
+  <strong>DevMate Pro — AI Code Generation</strong>
+  <p style="margin:6px 0">Preview, approval and rollback remain available. Generating AI code patches requires an active Pro subscription.</p>
+  <p style="margin:6px 0">Free plan: use diagnosis, scanning and read-only file inspection.</p>
+  <p style="margin:6px 0">Your subscription status is shown in My DevMate Plan above.</p>
+</div>
 <div class="card">
    <h2>Smart Project Diagnosis</h2>
    <p>Read-only inspection of your local project. No commands are executed and no files are changed.</p>
@@ -831,7 +881,15 @@ async function smartFixRequest(path, payload) {
   method:'POST', headers:cfg.headers, body:JSON.stringify(payload)
  });
  const data = await response.json().catch(() => ({}));
- if (!response.ok) throw new Error(data.error || data.message || ('Request failed: ' + response.status));
+ if (!response.ok) {
+  if (data.code === 'PRO_REQUIRED' || response.status === 403) {
+   throw new Error('PRO_REQUIRED: AI code generation is a DevMate Pro feature. Upgrade your plan to unlock it. Your existing Free features are still available.');
+  }
+  if (data.code === 'LOGIN_REQUIRED' || response.status === 401) {
+   throw new Error('Please log in to use AI code generation.');
+  }
+  throw new Error(data.error || data.message || ('Request failed: ' + response.status));
+ }
  if (data.error) throw new Error(data.error);
  return data;
 }
@@ -946,13 +1004,102 @@ $('accountMenuBtn').addEventListener('click', () => {
   $('welcomeScreen').classList.remove('hidden');
   $('accountMessage').textContent = '';
 });
-$('accountMenuBtn').addEventListener('click', () => {
-  $('appShell').classList.add('hidden');
-  $('welcomeScreen').classList.remove('hidden');
-  $('accountMessage').textContent = '';
-});
 $('showLoginBtn').addEventListener('click', () => showAccountForm('login'));
 $('showRegisterBtn').addEventListener('click', () => showAccountForm('register'));
+
+function adminMoney(paise) {
+ const amount = Number(paise || 0) / 100;
+ return new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'}).format(amount);
+}
+
+function adminDate(value) {
+ if (!value) return '—';
+ const date = new Date(value);
+ return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-IN');
+}
+
+function adminCell(value) {
+ return '<td>' + escapeHtml(value ?? '—') + '</td>';
+}
+
+async function loadAdminDashboard() {
+ const message = $('adminMessage');
+ message.textContent = 'Loading admin data...';
+
+ $('adminMetrics').innerHTML = '<div class="metric">Loading...</div>';
+ $('adminUsers').innerHTML = '<p>Loading users...</p>';
+ $('adminPayments').innerHTML = '<p>Loading payments...</p>';
+
+ try {
+  const results = await Promise.all([
+   api('/api/admin/overview'),
+   api('/api/admin/users?limit=100'),
+   api('/api/admin/payments?limit=100')
+  ]);
+
+  const overview = results[0].overview || {};
+  const users = results[1].users || [];
+  const payments = results[2].payments || [];
+
+  $('adminMetrics').innerHTML =
+   '<div class="metric"><small>Total Users</small><strong>' + escapeHtml(overview.total_users ?? 0) + '</strong></div>' +
+   '<div class="metric"><small>Active Pro</small><strong>' + escapeHtml(overview.active_pro ?? 0) + '</strong></div>' +
+   '<div class="metric"><small>Total Payments</small><strong>' + escapeHtml(overview.total_payments ?? 0) + '</strong></div>' +
+   '<div class="metric"><small>Verified Revenue</small><strong>' + escapeHtml(adminMoney(overview.verified_revenue_paise)) + '</strong></div>';
+
+  let userHtml = '<table><thead><tr><th>ID</th><th>Email</th><th>Role</th><th>Verified</th><th>Plan</th><th>Status</th><th>Registered</th></tr></thead><tbody>';
+  users.forEach(user => {
+   userHtml += '<tr>' +
+    adminCell(user.id) +
+    adminCell(user.email) +
+    adminCell(user.role) +
+    adminCell(user.email_verified ? 'Yes' : 'No') +
+    adminCell(user.plan) +
+    adminCell(user.status) +
+    adminCell(adminDate(user.created_at)) +
+    '</tr>';
+  });
+  userHtml += '</tbody></table>';
+  $('adminUsers').innerHTML = users.length ? userHtml : '<p>No users found.</p>';
+
+  let paymentHtml = '<table><thead><tr><th>ID</th><th>User</th><th>Provider</th><th>Amount</th><th>Status</th><th>Order ID</th><th>Payment ID</th><th>Date</th></tr></thead><tbody>';
+  payments.forEach(payment => {
+   paymentHtml += '<tr>' +
+    adminCell(payment.id) +
+    adminCell(payment.email) +
+    adminCell(payment.provider) +
+    adminCell(adminMoney(payment.amount_paise)) +
+    adminCell(payment.status) +
+    adminCell(payment.provider_order_id) +
+    adminCell(payment.provider_payment_id) +
+    adminCell(adminDate(payment.created_at)) +
+    '</tr>';
+  });
+  paymentHtml += '</tbody></table>';
+  $('adminPayments').innerHTML = payments.length ? paymentHtml : '<p>No payment records found.</p>';
+
+  message.textContent = 'Admin data loaded successfully.';
+ } catch (error) {
+  message.textContent = 'Could not load admin data: ' + error.message;
+ }
+}
+
+$('adminMenuBtn').addEventListener('click', () => {
+ document.querySelectorAll('main section').forEach(section => section.classList.add('hidden'));
+ $('adminDashboard').classList.remove('hidden');
+ document.querySelectorAll('.tab[data-tab]').forEach(button => button.classList.remove('active'));
+ loadAdminDashboard();
+});
+
+$('adminRefreshBtn').addEventListener('click', loadAdminDashboard);
+
+$('adminBackBtn').addEventListener('click', () => {
+ $('adminDashboard').classList.add('hidden');
+ $('doctor').classList.remove('hidden');
+ document.querySelectorAll('.tab[data-tab]').forEach(button => {
+  button.classList.toggle('active', button.dataset.tab === 'doctor');
+ });
+});
 
 async function refreshAccount() {
   const response = await fetch('/api/auth/me', {
@@ -963,6 +1110,16 @@ async function refreshAccount() {
   if (!response.ok) throw new Error(data.error || 'Account check failed.');
 
   const loggedIn = Boolean(data.user);
+  const isAdmin = loggedIn && data.user.role === "admin";
+  const subscription = data.subscription || {};
+  const isPro = Boolean(subscription.isPro);
+
+  $('planBadge').textContent = isPro ? 'PRO ACTIVE' : 'FREE PLAN';
+  $('planDescription').textContent = !loggedIn
+    ? 'Login to view your plan.'
+    : isPro
+      ? 'Your Pro subscription is active.'
+      : 'You are using the Free plan. Pro access will appear after verified payment.';
 
   $('welcomeScreen').classList.toggle('hidden', loggedIn);
   $('appShell').classList.toggle('hidden', !loggedIn);
@@ -977,6 +1134,9 @@ async function refreshAccount() {
 
   $('loginForm').classList.toggle('hidden', loggedIn);
   $('registerForm').classList.add('hidden');
+
+  $('buyProBtn').classList.toggle('hidden', !loggedIn || isPro);
+  $('adminMenuBtn').classList.toggle('hidden', !isAdmin);
 }
 
 $('loginForm').addEventListener('submit', async event => {
@@ -1077,6 +1237,88 @@ function setupPasswordToggle(inputId, buttonId) {
 
 setupPasswordToggle('loginPassword', 'toggleLoginPassword');
 setupPasswordToggle('registerPassword', 'toggleRegisterPassword');
+
+$('buyProBtn').addEventListener('click', async () => {
+  const button = $('buyProBtn');
+  const message = $('paymentMessage');
+
+  button.disabled = true;
+  message.textContent = 'Creating payment order...';
+
+  try {
+    const order = await api('/api/payments/create-order', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+
+    if (!window.Razorpay) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Razorpay checkout could not load.'));
+        document.head.appendChild(script);
+      });
+    }
+
+    const checkout = new Razorpay({
+      key: order.keyId,
+      amount: order.amount,
+      currency: order.currency || 'INR',
+      name: order.name || 'Siddhi Enterprises',
+      description: order.description || 'DevMate Pro - 30 days',
+      order_id: order.orderId,
+
+      handler: async function (response) {
+        message.textContent = 'Verifying payment...';
+
+        try {
+          await api('/api/payments/verify', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature
+            })
+          });
+
+          await refreshAccount();
+          message.textContent = 'Payment verified. Pro activated.';
+        } catch (error) {
+          message.textContent = 'Verification pending: ' + error.message;
+        }
+      },
+
+      modal: {
+        ondismiss: function () {
+          if (!message.textContent.includes('verified')) {
+            message.textContent = 'Checkout closed. You can try again.';
+          }
+        }
+      },
+
+      theme: { color: '#174ea6' }
+    });
+
+    checkout.on('payment.failed', function (response) {
+      message.textContent = 'Payment failed: ' +
+        (response.error?.description || 'Please try again.');
+    });
+
+    message.textContent = 'Opening secure checkout...';
+    checkout.open();
+
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 </script>
 </body>
 </html>
