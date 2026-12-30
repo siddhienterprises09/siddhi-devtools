@@ -25,9 +25,9 @@ jobs:
           python3 - <<'PY'
           import re
           import subprocess
-          paths = subprocess.check_output(
-              ["git", "ls-files", "-z"], text=True
-          ).split("\\0")
+
+          raw = subprocess.check_output(["git", "ls-files", "-z"])
+          paths = raw.decode("utf-8").split("\\0")
           patterns = [
               re.compile(r"(^|/)\\.env($|\\.)", re.I),
               re.compile(r"(^|/)\\.npmrc$", re.I),
