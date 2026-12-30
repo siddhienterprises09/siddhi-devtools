@@ -444,6 +444,7 @@ footer {
 </div>
 
 <nav>
+  <button class="tab" data-tab="projectCreator">Project Creator</button>
  <button class="tab active" data-tab="doctor">Build & Error Doctor</button>
  <button class="tab" data-tab="scanner">Project Scanner</button>
  <button class="tab" data-tab="agent">Local Project & Smart Fix</button>
@@ -475,6 +476,24 @@ footer {
   <button type="button" class="secondary" id="adminBackBtn">Back to Workspace</button>
  </div>
 </section>
+
+<section id="projectCreator" class="panel">
+  <h2>Web Project Creator</h2>
+  <p>Create a starter web project ZIP. No server folders are written or overwritten.</p>
+  <div style="max-width:520px">
+    <label for="pcProjectName">Project name</label>
+    <input id="pcProjectName" type="text" maxlength="40" placeholder="my-first-project" style="width:100%;padding:10px;margin:8px 0 16px">
+    <label for="pcTemplate">Choose template</label>
+    <select id="pcTemplate" style="width:100%;padding:10px;margin:8px 0 16px">
+      <option value="basic">Basic Node.js</option>
+      <option value="express">Express API</option>
+      <option value="professional">Professional Express API</option>
+    </select>
+    <button id="pcCreateBtn" type="button">Create ZIP Project</button>
+    <p id="pcMessage" role="status" aria-live="polite"></p>
+  </div>
+</section>
+
 <section id="doctor">
  <div class="panel">
   <h1>Build & Error Doctor</h1>
@@ -1318,6 +1337,58 @@ $('buyProBtn').addEventListener('click', async () => {
     button.disabled = false;
   }
 });
+
+
+(function () {
+  const button = document.getElementById("pcCreateBtn");
+  if (!button) return;
+
+  button.addEventListener("click", async function () {
+    const name = document.getElementById("pcProjectName").value.trim();
+    const template = document.getElementById("pcTemplate").value;
+    const message = document.getElementById("pcMessage");
+
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name)) {
+      message.textContent = "Use 1-40 letters, numbers, hyphens or underscores. Start with a letter or number.";
+      return;
+    }
+
+    button.disabled = true;
+    message.textContent = "Creating ZIP...";
+    try {
+      const headers = typeof devMateHeaders === "function"
+        ? devMateHeaders({ "Content-Type": "application/json" }, "/api/project/create-zip")
+        : { "Content-Type": "application/json" };
+
+      const response = await fetch("/api/project/create-zip", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: headers,
+        body: JSON.stringify({ projectName: name, template: template })
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(function () { return {}; });
+        throw new Error(data.error || "Request failed: " + response.status);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = name + ".zip";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+      message.textContent = "ZIP created and download started.";
+    } catch (error) {
+      message.textContent = error.message || "Could not create project.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
 
 </script>
 </body>
