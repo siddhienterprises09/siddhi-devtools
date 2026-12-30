@@ -1,32 +1,38 @@
-# DevMate Error Doctor for Visual Studio Code
+# DevMate Error Doctor
 
-This starter extension adds **DevMate: Diagnose Selected Error** to the editor context menu. It sends selected error text to the locally installed `siddhi` CLI and displays the CLI diagnosis in the DevMate output channel.
+DevMate Error Doctor adds a VS Code command that sends selected error text to the locally installed Siddhi DevTools CLI.
 
 ## Requirements
 
-- Visual Studio Code 1.85 or later.
-- Node.js version supported by Siddhi DevTools.
-- Siddhi DevTools CLI installed and available on PATH.
+- Visual Studio Code 1.85 or later
+- Node.js supported by Siddhi DevTools
+- The Siddhi DevTools CLI installed and available on PATH:
 
-Install the CLI:
+```bash
+npm install -g siddhi-devtools
+siddhi version
+```
 
-    npm install -g siddhi-devtools
-    siddhi version
-
-If VS Code was already open during installation, restart it so the updated PATH is available.
+Restart VS Code after installing the CLI if the command is not found.
 
 ## Use
 
-1. Open a build or runtime log in VS Code.
-2. Select the relevant error text (maximum 20,000 characters).
-3. Open the editor context menu.
-4. Choose **DevMate: Diagnose Selected Error**.
-5. Read the result in **View → Output → DevMate Error Doctor**.
+1. Open a log or source file in VS Code.
+2. Select an error excerpt (up to 20,000 characters).
+3. Right-click and choose **DevMate: Diagnose Selected Error**.
+4. View the diagnosis in **View → Output → DevMate Error Doctor**.
 
-The extension passes the selected text to the local CLI through standard input. On Windows it invokes the fixed `siddhi doctor` command through the Windows command processor because npm global commands are commonly installed as `.cmd` shims; selected text is never inserted into shell command syntax. On macOS and Linux it starts `siddhi` directly. The extension does not upload selected text to DevMate's hosted service.
+You can also run the command from the Command Palette.
 
-If the CLI cannot be found, confirm that the npm global command directory is on PATH and restart VS Code.
+## Privacy and safety
 
-## Package status
+- Selected text is passed through standard input to the local `siddhi doctor` process.
+- The extension does not call the hosted DevMate service or upload selected text.
+- Never select passwords, API keys, access tokens, private keys, or confidential customer data.
+- The extension uses a fixed command and does not insert selected text into shell command syntax.
 
-This is an initial source scaffold. It has not yet been packaged, published to the Visual Studio Marketplace, or runtime-validated across operating systems. Review and validate it locally before marketplace submission.
+## Development
+
+Open this folder in VS Code and press F5 to launch an Extension Development Host. Run the command in that window to review the integration.
+
+This is an early extension scaffold. It has not been published to the VS Code Marketplace. A generated VSIX is an installable preview build, not a signed or Marketplace-verified release.
