@@ -11,20 +11,41 @@ const VERSION = require('../package.json').version;
 const args = process.argv.slice(2);
 const command = args[0] === '--help' || args[0] === '-h' ? 'help' : args[0] === '--version' || args[0] === '-v' ? 'version' : args[0];
 
-const npmCliPath = path.join(
-  path.dirname(process.execPath),
-  'node_modules',
-  'npm',
-  'bin',
-  'npm-cli.js'
-);
+const npmCliCandidates = [
+  process.env.npm_execpath,
+  path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.resolve(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.resolve(path.dirname(process.execPath), '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
+  '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/local/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/share/nodejs/npm/bin/npm-cli.js'
+].filter(Boolean);
+
+const npmCliPath = npmCliCandidates.find(candidate => {
+  try {
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+});
 
 function runNpmCli(npmArgs, options = {}) {
-  return spawnSync(
-    process.execPath,
-    [npmCliPath, ...npmArgs],
-    options
-  );
+  if (npmCliPath) {
+    return spawnSync(process.execPath, [npmCliPath, ...npmArgs], options);
+  }
+
+  // On POSIX, npm is an executable script and can be launched without a shell.
+  // Windows installations normally provide npm-cli.js beside node.exe.
+  if (process.platform !== 'win32') {
+    return spawnSync('npm', npmArgs, options);
+  }
+
+  return {
+    status: 1,
+    stdout: '',
+    stderr: 'npm CLI was not found. Reinstall Node.js with npm or repair the npm installation.'
+  };
 }
 
 function runNpm(npmArgs, capture = false) {
