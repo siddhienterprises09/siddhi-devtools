@@ -49,6 +49,29 @@ try {
   assert.throws(() => engine.apply(stale.previewId), /modified since preview/i);
   assert.equal(fs.readFileSync(target, 'utf8'), 'User changed this file\n');
 
+  // Rollback refuses to overwrite user edits made after apply.
+  const conflict = engine.preview(root, [
+    { path: 'sample.txt', content: 'DevMate update\n' }
+  ]);
+  engine.approve(conflict.previewId);
+  const conflictApplied = engine.apply(conflict.previewId);
+  fs.writeFileSync(target, 'User edit after apply\n');
+  assert.throws(
+    () => engine.rollback(conflictApplied.transactionId),
+    /changed after apply/i
+  );
+  assert.equal(fs.readFileSync(target, 'utf8'), 'User edit after apply\n');
+
+  // Expired previews cannot be approved or applied.
+  const expiring = createSmartFixEngine({ previewTTL: 1 });
+  const expired = expiring.preview(root, [
+    { path: 'sample.txt', content: 'Expired proposal\n' }
+  ]);
+  const waitUntilExpired = Date.now() + 5;
+  while (Date.now() < waitUntilExpired) {}
+  assert.throws(() => expiring.approve(expired.previewId), /expired/i);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'User edit after apply\n');
+
   // A newly created file is also removed by a verified rollback.
   const create = engine.preview(root, [
     { path: 'new-file.txt', content: 'Created by DevMate\n' }
