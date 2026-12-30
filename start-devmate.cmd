@@ -15,6 +15,6 @@ echo Starting DevMate...
 echo Dashboard: http://localhost:3000
 echo Keep this window open while using DevMate.
 echo Press Ctrl+C to stop the local server.
-start "" http://localhost:3000
+start "" cmd /c "timeout /t 4 /nobreak >nul ^& start http://localhost:3000"
 node server.js
 pause
