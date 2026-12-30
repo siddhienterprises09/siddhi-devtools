@@ -34,7 +34,7 @@ async function postDiagnose(log, environment = "Auto Detect", contentType = "app
 
 async function runTests() {
   server = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1" },
     stdio: "ignore"
   });
 
