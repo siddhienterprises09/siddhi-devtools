@@ -238,7 +238,7 @@ async function runTests() {
 
     // 17. Project Creator ZIP templates
     for (const template of ["basic", "express", "professional"]) {
-      const response = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+      const response = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -275,21 +275,21 @@ async function runTests() {
 
     // 18. Project Creator request validation
     {
-      const invalidName = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+      const invalidName = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Origin": BASE_URL },
         body: JSON.stringify({ projectName: "../unsafe", template: "basic" })
       });
       assert.equal(invalidName.status, 400);
 
-      const invalidTemplate = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+      const invalidTemplate = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Origin": BASE_URL },
         body: JSON.stringify({ projectName: "safe-name", template: "unknown" })
       });
       assert.equal(invalidTemplate.status, 400);
 
-      const invalidOrigin = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+      const invalidOrigin = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Origin": "https://attacker.example" },
         body: JSON.stringify({ projectName: "safe-name", template: "basic" })
