@@ -439,23 +439,23 @@ switch (command) {
     const template = (args[2] || 'basic').toLowerCase();
     const templates = {
       basic: {
-        'index.js': 'console.log("Welcome to your project!");\\n',
-        'README.md': '# ' + name + '\\n\\nBasic Node.js project.\\n',
-        '.gitignore': 'node_modules/\\n.env\\n.DS_Store\\n'
+        'index.js': 'console.log("Welcome to your project!");\n',
+        'README.md': '# ' + name + '\n\nBasic Node.js project.\n',
+        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'
       },
       express: {
-        'index.js': 'const express = require("express");\\nconst app = express();\\napp.use(express.json());\\napp.get("/", (req, res) => res.json({ message: "API running" }));\\napp.listen(process.env.PORT || 3000);\\n',
-        'README.md': '# ' + name + '\\n\\nExpress API starter.\\n',
-        '.gitignore': 'node_modules/\\n.env\\n.DS_Store\\n'
+        'index.js': 'const express = require("express");\nconst app = express();\napp.use(express.json());\napp.get("/", (req, res) => res.json({ message: "API running" }));\napp.listen(process.env.PORT || 3000);\n',
+        'README.md': '# ' + name + '\n\nExpress API starter.\n',
+        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'
       },
       professional: {
-        'index.js': 'function main() {\\n  console.log("Professional project ready");\\n}\\n\\nmain();\\n',
-        'README.md': '# ' + name + '\\n\\nProfessional Node.js starter.\\n',
-        '.gitignore': 'node_modules/\\n.env\\n.DS_Store\\n'
+        'index.js': 'require("dotenv").config();\nconst express = require("express");\nconst helmet = require("helmet");\nconst app = express();\napp.use(helmet());\napp.use(express.json());\napp.get("/api/health", (req, res) => res.json({ status: "ok" }));\napp.listen(process.env.PORT || 3000);\n',
+        'README.md': '# ' + name + '\n\nProfessional Express API starter.\n',
+        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'
       }
     };
 
-    if (!name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name) || !templates[template]) {
+    if (!name || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name) || !templates[template]) {
       console.error('Usage: siddhi create <name> [basic|express|professional]');
       process.exitCode = 1;
       break;
@@ -471,14 +471,19 @@ switch (command) {
     const pkg = {
       name: name.toLowerCase(),
       version: '1.0.0',
+      private: true,
       main: 'index.js',
       scripts: { start: 'node index.js' },
-      dependencies: template === 'express' ? { express: '^5.1.0' } : {}
+      dependencies: template === 'express'
+        ? { express: '^4.21.2' }
+        : template === 'professional'
+          ? { express: '^4.21.2', helmet: '^8.0.0', dotenv: '^16.4.7' }
+          : undefined
     };
 
     fs.mkdirSync(dir);
     try {
-      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\\n');
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
       for (const [file, fileContent] of Object.entries(templates[template])) {
         fs.writeFileSync(path.join(dir, file), fileContent);
       }
@@ -488,8 +493,11 @@ switch (command) {
     }
 
     console.log('Created ' + template + ' project: ' + name);
+    console.log('Next step: cd ' + name + ' && npm install && npm start');
     break;
   }
+
+  case 'init': {
     const name = args[1];
 
     if (!name) {
