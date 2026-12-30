@@ -105,6 +105,22 @@ Follow the access-key instructions displayed by the local server. Keep your acce
 - Rollback is available where supported by the application.
 - Never share passwords, API keys, access tokens, or confidential source code unnecessarily.
 
+
+## Security and contribution
+
+- [Security policy](SECURITY.md)
+- [Contribution guide](CONTRIBUTING.md)
+- [Product roadmap and release gates](docs/PRODUCT-ROADMAP.md)
+- [VS Code extension guide](docs/VS-CODE-EXTENSION.md)
+
+## VS Code extension (initial source scaffold)
+
+An initial local-only VS Code extension is available in `vscode-extension/`. It invokes the locally installed `siddhi` CLI for selected error text. It is not yet packaged or published to the Visual Studio Marketplace. See [the extension guide](docs/VS-CODE-EXTENSION.md).
+
+## CI and code security
+
+GitHub Actions workflow definitions are included for Node.js CI, dependency auditing and CodeQL analysis. Their presence does not mean the workflows have passed; check the Actions tab for run results on the branch.
+
 ## Development
 
 Install dependencies:
