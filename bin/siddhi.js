@@ -434,7 +434,62 @@ switch (command) {
     readDoctorInput(args.slice(1));
     break;
 
-  case 'create': {    const name = args[1];    const template = (args[2] || 'basic').toLowerCase();    const templates = {      basic: {        'index.js': 'console.log("Welcome to your project!");\n',        'README.md': '# ' + name + '\n\nBasic Node.js project.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      },      express: {        'index.js': 'const express = require("express");\nconst app = express();\napp.use(express.json());\napp.get("/", (req, res) => res.json({ message: "API running" }));\napp.listen(process.env.PORT || 3000);\n',        'README.md': '# ' + name + '\n\nExpress API starter.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      },      professional: {        'index.js': 'function main() {\n  console.log("Professional project ready");\n}\n\nmain();\n',        'README.md': '# ' + name + '\n\nProfessional Node.js starter.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      }    };    if (!name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name) || !templates[template]) {      console.error('Usage: siddhi create <name> [basic|express|professional]');      process.exitCode = 1;      break;    }    const dir = path.resolve(name);    if (fs.existsSync(dir)) {      console.error('Folder already exists: ' + dir);      process.exitCode = 1;      break;    }    const pkg = {      name: name.toLowerCase(),      version: '1.0.0',      main: 'index.js',      scripts: { start: 'node index.js' },      dependencies: template === 'express' ? { express: '^5.1.0' } : {}    };    fs.mkdirSync(dir);    try {      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');      for (const [file, content] of Object.entries(templates[template])) {        fs.writeFileSync(path.join(dir, file), content);      }    } catch (error) {      fs.rmSync(dir, { recursive: true, force: true });      throw error;    }    console.log('Created ' + template + ' project: ' + name);    break;  }  case 'init': {
+  case 'create': {
+    const name = args[1];
+    const template = (args[2] || 'basic').toLowerCase();
+    const templates = {
+      basic: {
+        'index.js': 'console.log("Welcome to your project!");\\n',
+        'README.md': '# ' + name + '\\n\\nBasic Node.js project.\\n',
+        '.gitignore': 'node_modules/\\n.env\\n.DS_Store\\n'
+      },
+      express: {
+        'index.js': 'const express = require("express");\\nconst app = express();\\napp.use(express.json());\\napp.get("/", (req, res) => res.json({ message: "API running" }));\\napp.listen(process.env.PORT || 3000);\\n',
+        'README.md': '# ' + name + '\\n\\nExpress API starter.\\n',
+        '.gitignore': 'node_modules/\\n.env\\n.DS_Store\\n'
+      },
+      professional: {
+        'index.js': 'function main() {\\n  console.log("Professional project ready");\\n}\\n\\nmain();\\n',
+        'README.md': '# ' + name + '\\n\\nProfessional Node.js starter.\\n',
+        '.gitignore': 'node_modules/\\n.env\\n.DS_Store\\n'
+      }
+    };
+
+    if (!name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name) || !templates[template]) {
+      console.error('Usage: siddhi create <name> [basic|express|professional]');
+      process.exitCode = 1;
+      break;
+    }
+
+    const dir = path.resolve(name);
+    if (fs.existsSync(dir)) {
+      console.error('Folder already exists: ' + dir);
+      process.exitCode = 1;
+      break;
+    }
+
+    const pkg = {
+      name: name.toLowerCase(),
+      version: '1.0.0',
+      main: 'index.js',
+      scripts: { start: 'node index.js' },
+      dependencies: template === 'express' ? { express: '^5.1.0' } : {}
+    };
+
+    fs.mkdirSync(dir);
+    try {
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\\n');
+      for (const [file, fileContent] of Object.entries(templates[template])) {
+        fs.writeFileSync(path.join(dir, file), fileContent);
+      }
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw error;
+    }
+
+    console.log('Created ' + template + ' project: ' + name);
+    break;
+  }
     const name = args[1];
 
     if (!name) {
