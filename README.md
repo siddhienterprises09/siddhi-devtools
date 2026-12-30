@@ -54,7 +54,8 @@ siddhi help
 | siddhi health | Check project health |
 | siddhi doctor [log-file] | Diagnose an error log |
 | siddhi doctor --text <error> | Diagnose supplied error text |
-| siddhi init <project-name> | Create a starter Node.js project |
+| siddhi init <project-name> | Create a basic Node.js starter project |
+| siddhi create <name> [basic\|express\|professional] | Create a project from a selected starter template |
 | siddhi install <package> | Install an npm package |
 | siddhi uninstall <package> | Uninstall an npm package |
 | siddhi list | List top-level packages |
@@ -63,8 +64,9 @@ siddhi help
 Example:
 ```bash
 siddhi doctor --text "Cannot find module express"
+siddhi create my-api express
 ```
-The CLI Doctor provides pattern-based diagnostic suggestions. It does not automatically repair project files.
+The CLI Doctor provides pattern-based diagnostic suggestions. It does not automatically repair project files. Project creation stops if the target folder already exists.
 
 ## Run DevMate locally
 Requirements: Node.js 20.19+, 22.13+, or 24+ and npm.
