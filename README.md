@@ -94,7 +94,21 @@ Open:
 http://localhost:3000
 ```
 
-Follow the access-key instructions displayed by the local server. Keep your access key private.
+The server creates a local access key in `.devmate-access-key` on first launch. Keep this file private.
+
+On Windows, open a second Command Prompt in the project folder and run:
+
+```cmd
+type .devmate-access-key
+```
+
+On macOS or Linux, run:
+
+```bash
+cat .devmate-access-key
+```
+
+Paste the key into the dashboard prompt. Do not share this key or commit the file.
 
 ## Safety & Privacy
 
