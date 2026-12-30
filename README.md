@@ -81,6 +81,19 @@ Open http://localhost:3000.
 
 The server creates a local access key in .devmate-access-key on first launch. Keep this file private. On Windows, run type .devmate-access-key in a second Command Prompt. On macOS or Linux, run cat .devmate-access-key. Paste the key into the dashboard prompt. Do not share or commit it.
 
+## Hosted Render configuration
+For a hosted Render deployment, set **DEVMATE_ACCESS_KEY** in the Render service's Environment settings. Use a newly generated 64-character hexadecimal secret (32 random bytes); keep it private and do not commit it to Git. The server can create a local key file when this variable is absent, but hosted filesystems may be ephemeral, so a generated file is not a reliable persistent hosted credential.
+
+To generate a value locally with Node.js:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+Copy the generated value directly into the Render environment variable. Do not paste it into public issues, logs, screenshots, or chat messages.
+
+If PostgreSQL-backed accounts are intentionally enabled, configure **DATABASE_URL** as a protected Render environment variable. **ADMIN_EMAIL** is optional and automatically grants the admin role to an existing account whose email matches that value; set it only when you deliberately want that account to have administrator access. Do not put database credentials or admin account details in source files.
+
+Changing Render environment variables or deploying the service is an operational action and is not performed by these documentation instructions.
+
 ## Safety & privacy
 - ZIP scanning performs static inspection; it does not execute uploaded project code.
 - Review diagnostic suggestions before acting on them.
