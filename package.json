@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "cli": "node bin/siddhi.js",
-    "test": "node test/doctor.test.js && node test/ai-patch.test.js && node test/smart-fix.test.js && node test/server.test.js"
+    "test": "node test/doctor.test.js && node test/ai-patch.test.js && node test/smart-fix.test.js && node test/server.test.js && node test/doctor-stdin.test.js"
   },
   "keywords": [
     "devmate",
