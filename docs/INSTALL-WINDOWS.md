@@ -16,7 +16,7 @@ This is the DevMate source package with a Windows setup helper. It is not a sign
 5. Double-click start-devmate.cmd.
 6. Open http://localhost:3000 if the browser does not open automatically.
 
-Setup uses npm ci and installs dependencies in this DevMate folder only. It does not run as Administrator and does not modify other projects.
+Setup uses npm ci and installs dependencies in this DevMate folder only. It does not run as Administrator and does not modify other projects. The Windows launcher binds the local server to 127.0.0.1 so it is not exposed to other devices on your network. Hosted deployments retain their existing host binding.
 
 ## Access key
 On first start, DevMate creates .devmate-access-key in its own folder. Keep the key private. If the dashboard asks for it, open a second Command Prompt in the DevMate folder and run:
