@@ -1,0 +1,30 @@
+{
+  "name": "devmate-error-doctor",
+  "displayName": "DevMate Error Doctor",
+  "description": "Send selected build or runtime error text to the installed Siddhi DevTools CLI and view a diagnosis.",
+  "version": "0.1.0",
+  "publisher": "siddhienterprises",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other", "Programming Languages"],
+  "activationEvents": ["onCommand:devmate.diagnoseSelection"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "devmate.diagnoseSelection",
+        "title": "DevMate: Diagnose Selected Error"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "devmate.diagnoseSelection",
+          "when": "editorHasSelection"
+        }
+      ]
+    }
+  }
+}
