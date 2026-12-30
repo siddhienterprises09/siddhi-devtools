@@ -577,7 +577,7 @@ function escapeHtml(value) {
 function getDevMateAccessKey() {
  let key = sessionStorage.getItem('devmateAccessKey') || '';
  if (!key) {
-  key = prompt('Enter the DevMate access key shown in the server console:') || '';
+  key = prompt('Enter the DevMate access key. In the project folder, run: type .devmate-access-key') || '';
   key = key.trim();
   if (key) sessionStorage.setItem('devmateAccessKey', key);
  }
