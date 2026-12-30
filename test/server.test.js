@@ -242,7 +242,8 @@ async function runTests() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Origin": BASE_URL
+          "Origin": BASE_URL,
+          "X-DevMate-Key": ACCESS_KEY
         },
         body: JSON.stringify({ projectName: "sample-project", template })
       });
@@ -277,21 +278,24 @@ async function runTests() {
     {
       const invalidName = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Origin": BASE_URL },
+        headers: { "Content-Type": "application/json", "Origin": BASE_URL,
+          "X-DevMate-Key": ACCESS_KEY },
         body: JSON.stringify({ projectName: "../unsafe", template: "basic" })
       });
       assert.equal(invalidName.status, 400);
 
       const invalidTemplate = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Origin": BASE_URL },
+        headers: { "Content-Type": "application/json", "Origin": BASE_URL,
+          "X-DevMate-Key": ACCESS_KEY },
         body: JSON.stringify({ projectName: "safe-name", template: "unknown" })
       });
       assert.equal(invalidTemplate.status, 400);
 
       const invalidOrigin = await fetch(BASE_URL + "/api/project/create-zip", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Origin": "https://attacker.example" },
+        headers: { "Content-Type": "application/json", "Origin": "https://attacker.example",
+          "X-DevMate-Key": ACCESS_KEY },
         body: JSON.stringify({ projectName: "safe-name", template: "basic" })
       });
       assert.equal(invalidOrigin.status, 403);
