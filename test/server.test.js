@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
+const AdmZip = require("adm-zip");
 
 const PORT = 3217;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -233,6 +234,68 @@ async function runTests() {
 
       assert.equal(data.environment, "Node/npm");
       console.log("PASS: Environment preservation");
+    }
+
+    // 17. Project Creator ZIP templates
+    for (const template of ["basic", "express", "professional"]) {
+      const response = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Origin": BASE_URL
+        },
+        body: JSON.stringify({ projectName: "sample-project", template })
+      });
+
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type") || "", /application\/zip/);
+      assert.match(response.headers.get("content-disposition") || "", /sample-project\.zip/);
+
+      const zip = new AdmZip(Buffer.from(await response.arrayBuffer()));
+      const packageEntry = zip.getEntry("sample-project/package.json");
+      const appEntry = zip.getEntry("sample-project/index.js");
+      const readmeEntry = zip.getEntry("sample-project/README.md");
+      assert.ok(packageEntry, template + " package.json missing");
+      assert.ok(appEntry, template + " index.js missing");
+      assert.ok(readmeEntry, template + " README missing");
+
+      const pkg = JSON.parse(packageEntry.getData().toString("utf8"));
+      const app = appEntry.getData().toString("utf8");
+      assert.equal(pkg.name, "sample-project");
+      if (template === "basic") assert.equal(pkg.dependencies, undefined);
+      if (template === "express") assert.equal(pkg.dependencies.express, "^4.21.2");
+      if (template === "professional") {
+        assert.equal(pkg.dependencies.express, "^4.21.2");
+        assert.equal(pkg.dependencies.helmet, "^8.0.0");
+        assert.equal(pkg.dependencies.dotenv, "^16.4.7");
+      }
+      assert.ok(app.includes("Hello from") || app.includes("express"));
+      console.log("PASS: Project Creator " + template + " ZIP");
+    }
+
+    // 18. Project Creator request validation
+    {
+      const invalidName = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": BASE_URL },
+        body: JSON.stringify({ projectName: "../unsafe", template: "basic" })
+      });
+      assert.equal(invalidName.status, 400);
+
+      const invalidTemplate = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": BASE_URL },
+        body: JSON.stringify({ projectName: "safe-name", template: "unknown" })
+      });
+      assert.equal(invalidTemplate.status, 400);
+
+      const invalidOrigin = await fetch(\`${BASE_URL}/api/project/create-zip\`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": "https://attacker.example" },
+        body: JSON.stringify({ projectName: "safe-name", template: "basic" })
+      });
+      assert.equal(invalidOrigin.status, 403);
+      console.log("PASS: Project Creator validation and origin protection");
     }
 
     console.log("\nAll DevMate v1.2 backend tests passed.");
