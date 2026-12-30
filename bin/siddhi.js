@@ -9,7 +9,7 @@ const os = require('os');
 
 const VERSION = require('../package.json').version;
 const args = process.argv.slice(2);
-const command = args[0];
+const command = args[0] === '--help' || args[0] === '-h' ? 'help' : args[0] === '--version' || args[0] === '-v' ? 'version' : args[0];
 
 const npmCliPath = path.join(
   path.dirname(process.execPath),
@@ -63,7 +63,7 @@ Commands:
   siddhi health
   siddhi doctor [log-file]
   siddhi doctor --text <error>
-  siddhi init <project-name>
+  siddhi init <project-name>\n  siddhi create <name> [basic|express|professional]
   siddhi install <package>
   siddhi uninstall <package>
   siddhi list
@@ -434,7 +434,7 @@ switch (command) {
     readDoctorInput(args.slice(1));
     break;
 
-  case 'init': {
+  case 'create': {    const name = args[1];    const template = (args[2] || 'basic').toLowerCase();    const templates = {      basic: {        'index.js': 'console.log("Welcome to your project!");\n',        'README.md': '# ' + name + '\n\nBasic Node.js project.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      },      express: {        'index.js': 'const express = require("express");\nconst app = express();\napp.use(express.json());\napp.get("/", (req, res) => res.json({ message: "API running" }));\napp.listen(process.env.PORT || 3000);\n',        'README.md': '# ' + name + '\n\nExpress API starter.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      },      professional: {        'index.js': 'function main() {\n  console.log("Professional project ready");\n}\n\nmain();\n',        'README.md': '# ' + name + '\n\nProfessional Node.js starter.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      }    };    if (!name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name) || !templates[template]) {      console.error('Usage: siddhi create <name> [basic|express|professional]');      process.exitCode = 1;      break;    }    const dir = path.resolve(name);    if (fs.existsSync(dir)) {      console.error('Folder already exists: ' + dir);      process.exitCode = 1;      break;    }    const pkg = {      name: name.toLowerCase(),      version: '1.0.0',      main: 'index.js',      scripts: { start: 'node index.js' },      dependencies: template === 'express' ? { express: '^5.1.0' } : {}    };    fs.mkdirSync(dir);    try {      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');      for (const [file, content] of Object.entries(templates[template])) {        fs.writeFileSync(path.join(dir, file), content);      }    } catch (error) {      fs.rmSync(dir, { recursive: true, force: true });      throw error;    }    console.log('Created ' + template + ' project: ' + name);    break;  }  case 'init': {
     const name = args[1];
 
     if (!name) {
@@ -446,7 +446,7 @@ switch (command) {
     const dir = path.resolve(name);
 
     if (fs.existsSync(dir)) {
-      console.error(`Folder already exists: ${dir}`);
+      console.error('Folder already exists: ' + dir);
       process.exitCode = 1;
       break;
     }
@@ -461,10 +461,15 @@ switch (command) {
       scripts: { start: 'node index.js' }
     };
 
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
-    fs.writeFileSync(path.join(dir, 'index.js'), 'console.log("Welcome to your Siddhi project!");\n');
+    const nl = String.fromCharCode(10);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + nl);
+    fs.writeFileSync(path.join(dir, 'index.js'), 'console.log("Welcome to your Siddhi project!");' + nl);
+    fs.writeFileSync(path.join(dir, 'README.md'), '# ' + name + nl + nl + 'Created with Siddhi DevTools.' + nl + nl + '## Start' + nl + nl + 'npm start' + nl);
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/' + nl + '.env' + nl + '.DS_Store' + nl);
 
-    console.log(`Created project: ${name}`);
+    console.log('Created project: ' + name);
+    console.log('Files created: package.json, index.js, README.md, .gitignore');
+    console.log('Next step: cd ' + name + ' && npm start');
     break;
   }
 
