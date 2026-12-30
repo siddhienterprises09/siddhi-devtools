@@ -1,65 +1,85 @@
-# Siddhi DevTools
+# Siddhi DevTools — DevMate
 
-DevMate is a developer problem-resolution platform by Siddhi Enterprises. This repository contains the Siddhi command-line tools and the DevMate web application.
+**Build better. Fix smarter.**
 
-## Requirements
+DevMate is a developer assistance platform by **Siddhi Enterprises**. It combines command-line utilities and a browser-based workspace to help developers understand errors, inspect projects, and review proposed fixes.
 
-- Node.js: `^20.19.0`, `^22.13.0`, or `>=24`
-- npm
+## Quick Links
 
-## Install the published CLI
+- **Website:** https://devmate-siddhi.onrender.com/
+- **DevMate Workspace:** https://devmate-siddhi.onrender.com/index.html
+- **GitHub Repository:** https://github.com/siddhienterprises09/siddhi-devtools
+- **npm Package:** https://www.npmjs.com/package/siddhi-devtools
 
-Install Siddhi DevTools globally from npm:
+## Features
+
+### Build & Error Doctor
+Analyze build, dependency, and runtime error messages. Get explanations and practical troubleshooting suggestions.
+
+### Project Health Scanner
+Upload a ZIP project for static inspection and review potential project issues. Uploaded project code is not executed by the scanner.
+
+### Local Project Diagnosis
+Select a local project folder and inspect project information and potential issues.
+
+### Reviewed Smart Fix
+Smart Fix is designed around a controlled workflow:
+
+1. Diagnose the issue.
+2. Preview the proposed change.
+3. Review and approve the preview.
+4. Apply and verify the approved change.
+5. Roll back where supported if needed.
+
+**You remain in control of changes to your project.**
+
+## Siddhi DevTools CLI
+
+Install the published package globally:
 
 ```bash
 npm install -g siddhi-devtools
 ```
 
-Verify the installation:
+Verify installation:
 
 ```bash
 siddhi version
 siddhi help
 ```
 
-npm package: https://www.npmjs.com/package/siddhi-devtools
+### CLI Commands
 
-## CLI commands
-
-| Command | Purpose |
+| Command | Description |
 |---|---|
 | `siddhi help` | Show available commands |
 | `siddhi version` | Show installed version |
-| `siddhi env` | Check the Node.js environment |
+| `siddhi env` | Check Node.js environment |
 | `siddhi health` | Check project health |
-| `siddhi doctor [log-file]` | Diagnose an error log file |
+| `siddhi doctor [log-file]` | Diagnose an error log |
 | `siddhi doctor --text <error>` | Diagnose supplied error text |
 | `siddhi init <project-name>` | Create a starter Node.js project |
 | `siddhi install <package>` | Install an npm package |
 | `siddhi uninstall <package>` | Uninstall an npm package |
-| `siddhi list` | List top-level installed packages |
+| `siddhi list` | List top-level packages |
 | `siddhi search <keyword>` | Search the npm registry |
 
 Example:
 
 ```bash
-siddhi doctor --text Cannot find module express
+siddhi doctor --text "Cannot find module express"
 ```
 
-The CLI Doctor provides pattern-based suggestions. It analyzes supplied text or a log file and does not automatically repair project files.
+The CLI Doctor provides pattern-based diagnostic suggestions. It does not automatically repair project files.
 
-## DevMate web application
+## Run DevMate Locally
 
-The repository also contains a browser-based developer assistance application with these areas:
+### Requirements
 
-- **Build & Error Doctor:** review pasted build, dependency, and runtime errors.
-- **Project Scanner:** statically inspect an uploaded ZIP project.
-- **Local Project Diagnosis:** inspect a selected local project.
-- **Smart Fix:** preview a proposed change, request explicit approval, apply and verify it, and support rollback where available.
+- Node.js `^20.19.0`, `^22.13.0`, or `>=24`
+- npm
 
-### Run locally
-
-Clone the repository and start the web application:
+### Installation
 
 ```bash
 git clone https://github.com/siddhienterprises09/siddhi-devtools.git
@@ -68,29 +88,67 @@ npm install
 npm start
 ```
 
-Then open `http://localhost:3000` in your browser. Follow the access-key instructions shown by the local server. Keep your access key private.
+Open:
 
-### Important safety notes
+```text
+http://localhost:3000
+```
 
-- ZIP scanning is static inspection; it does not execute the uploaded project.
-- Error explanations and suggested fixes are guidance, not a guarantee that a diagnosis is correct.
-- Review proposed changes before approving them.
-- Do not share private source code, credentials, API keys, or confidential business data unless you understand the risks.
+Follow the access-key instructions displayed by the local server. Keep your access key private.
+
+## Safety & Privacy
+
+- ZIP scanning performs static inspection; it does not execute uploaded project code.
+- Review diagnostic suggestions before acting on them.
+- Preview proposed changes before approval.
+- Applying changes requires an explicit approval step.
+- Rollback is available where supported by the application.
+- Never share passwords, API keys, access tokens, or confidential source code unnecessarily.
 
 ## Development
 
+Install dependencies:
+
 ```bash
 npm install
+```
+
+Run tests:
+
+```bash
 npm test
+```
+
+Start the application:
+
+```bash
 npm start
 ```
 
-## Repository
+## Product Roadmap
 
-GitHub: https://github.com/siddhienterprises09/siddhi-devtools
+Planned areas of improvement include:
+
+- Better diagnostic explanations.
+- Improved onboarding and user experience.
+- Expanded project analysis capabilities.
+- Additional developer productivity features.
+- DevMate Pro hosted subscription offering.
+
+## DevMate Pro
+
+**Coming Soon**
+
+Paid hosted features and subscription pricing have not yet been announced. Availability will be communicated through the official website.
+
+## Support & Repository
+
+- Website: https://devmate-siddhi.onrender.com/
+- GitHub: https://github.com/siddhienterprises09/siddhi-devtools
+- npm: https://www.npmjs.com/package/siddhi-devtools
 
 ## License
 
-MIT. See the `LICENSE` file.
+MIT License. See the `LICENSE` file for details.
 
-Copyright (c) 2026 Siddhi Enterprises
+Copyright (c) 2026 Siddhi Enterprises.
