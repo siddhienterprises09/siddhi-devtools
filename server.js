@@ -1771,7 +1771,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
   console.log('DevMate access key loaded securely.');
   console.log('Dashboard API authentication is enabled.');
   console.log(`DevMate v${VERSION} running on port ${PORT}`);
