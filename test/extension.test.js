@@ -36,13 +36,13 @@ async function main() {
   };
 
   const fakeSpawn = (command, args, options) => {
-    spawned = { command, args, options, input: null };
     const child = new EventEmitter();
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     child.stdin = new EventEmitter();
     child.stdin.end = value => { spawned.input = value; };
     child.kill = () => { child.killed = true; };
+    spawned = { command, args, options, child, input: null };
     return child;
   };
 
@@ -77,11 +77,17 @@ async function main() {
     editor = { selection: {}, document: { getText: () => selected } };
     await handler();
     assert.ok(spawned, 'valid selection should start the CLI');
-    assert.equal(spawned.args.at(-1), 'siddhi doctor');
+    if (process.platform === 'win32') {
+      assert.match(spawned.command, /cmd\.exe$/i);
+      assert.deepEqual(spawned.args, ['/d', '/s', '/c', 'siddhi doctor']);
+    } else {
+      assert.equal(spawned.command, 'siddhi');
+      assert.deepEqual(spawned.args, ['doctor']);
+    }
     assert.deepEqual(spawned.options.stdio, ['pipe', 'pipe', 'pipe']);
     assert.equal(spawned.input, selected);
-    spawned.stdout.emit('data', Buffer.from('Diagnosis: check dependency'));
-    spawned.emit('close', 0, null);
+    spawned.child.stdout.emit('data', Buffer.from('Diagnosis: check dependency'));
+    spawned.child.emit('close', 0, null);
     await new Promise(resolve => setImmediate(resolve));
     assert.ok(outputText.join('').includes('Diagnosis: check dependency'));
     assert.match(messages.pop(), /diagnosis completed/i);
