@@ -27,17 +27,17 @@ jobs:
           import subprocess
 
           raw = subprocess.check_output(["git", "ls-files", "-z"])
-          paths = raw.decode("utf-8").split("\\0")
+          paths = raw.decode("utf-8").split("\0")
           patterns = [
-              re.compile(r"(^|/)\\.env($|\\.)", re.I),
-              re.compile(r"(^|/)\\.npmrc$", re.I),
-              re.compile(r"(^|/)\\.devmate-access-key$", re.I),
-              re.compile(r"\\.(pem|p12|pfx|key|sqlite|sqlite3|db)$", re.I),
+              re.compile(r"(^|/)\.env($|\.)", re.I),
+              re.compile(r"(^|/)\.npmrc$", re.I),
+              re.compile(r"(^|/)\.devmate-access-key$", re.I),
+              re.compile(r"\.(pem|p12|pfx|key|sqlite|sqlite3|db)$", re.I),
           ]
           blocked = [p for p in paths if p and any(x.search(p) for x in patterns)]
           if blocked:
               print("Refusing to package potentially private files:")
-              print("\\n".join(blocked))
+              print("\n".join(blocked))
               raise SystemExit(1)
           print("Tracked-file privacy check passed.")
           PY
