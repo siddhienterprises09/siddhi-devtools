@@ -92,6 +92,15 @@ async function main() {
     assert.ok(outputText.join('').includes('Diagnosis: check dependency'));
     assert.match(messages.pop(), /diagnosis completed/i);
 
+    // The safety cap applies to stdout and stderr together, not separately.
+    await handler();
+    const largeChunk = Buffer.alloc(600 * 1024, 0x61);
+    spawned.child.stdout.emit('data', largeChunk);
+    spawned.child.stderr.emit('data', largeChunk);
+    assert.equal(spawned.child.killed, true);
+    assert.match(outputText.join(''), /Combined CLI output exceeded the 1 MB safety limit/);
+    assert.match(messages.pop(), /could not run/i);
+
     assert.equal(subscriptions.length, 2);
     console.log('VS Code extension command and input safety tests passed.');
   } finally {
