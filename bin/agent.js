@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createSmartFixEngine } = require('./smart-fix');
 const { applyAiPatches } = require('./ai-patch');
+const { normalizeProjectRelativePath } = require('./path-normalization');
 
 const HOST = '127.0.0.1';
 const PORT = 4177;
@@ -937,7 +938,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'Project path is not a directory.' }, origin);
       }
 
-      const relativePath = body.path.replace(/\\/g, '/');
+      const relativePath = normalizeProjectRelativePath(body.path);
       const segments = relativePath.split('/');
       if (segments.some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
         return send(res, 400, { error: 'Unsafe file path.' }, origin);
