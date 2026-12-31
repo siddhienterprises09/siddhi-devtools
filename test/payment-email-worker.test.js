@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { processNextEmail, activationMessage, claimEmail } = require('../payments/email-worker');
+const { processNextEmail, activationMessage, claimEmail, startEmailWorker } = require('../payments/email-worker');
 
 function makePool({ attempts = 0, exhausted = false } = {}) {
   const calls = [];
@@ -69,6 +69,31 @@ function makePool({ attempts = 0, exhausted = false } = {}) {
     assert.equal(failed.sent, false);
     assert.equal(failed.failedPermanently, false);
     assert.ok(failedPool.calls.some(x => x.q.includes("status=$2")));
+
+    // Shutdown must wait for an in-flight provider request and outbox update.
+    {
+      let resolveFetch;
+      let fetchStartedResolve;
+      const fetchStarted = new Promise(resolve => { fetchStartedResolve = resolve; });
+      global.fetch = () => {
+        fetchStartedResolve();
+        return new Promise(resolve => { resolveFetch = resolve; });
+      };
+      const workerPool = makePool();
+      const stop = startEmailWorker(workerPool, {
+        apiKey: 'test-key', from: 'DevMate <test@example.test>'
+      }, { log() {}, error() {} });
+      await fetchStarted;
+      let stopped = false;
+      const stopping = stop().then(() => { stopped = true; });
+      await Promise.resolve();
+      assert.equal(stopped, false, 'stop should wait while provider request is active');
+      resolveFetch({ ok: true, async json() { return { id: 'email_shutdown_test' }; } });
+      await stopping;
+      assert.equal(stopped, true);
+      assert.ok(workerPool.calls.some(x => x.q.includes("status='sent'")),
+        'outbox should be updated before worker stop resolves');
+    }
 
     console.log('Payment email worker success, retry and HTML escaping tests passed.');
   } finally {
