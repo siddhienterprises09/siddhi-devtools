@@ -63,6 +63,28 @@ function reply(status, body) {
   assert.equal(rejected.body.code, 'PAYMENT_PROVIDER_REJECTED');
   assert.ok(rejectedSql.some(sql => sql.includes("SET status='failed'")));
 
+  // Provider timeout/conflict/throttling responses are ambiguous. They
+  // must retain a receipt and must not mark the local payment as failed.
+  for (const status of [408, 409, 425, 429]) {
+    const sql = [];
+    const pendingPool = { async query(statement) {
+      sql.push(String(statement));
+      if (String(statement).startsWith('INSERT INTO payments')) {
+        return { rows: [{ id: String(status) }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    } };
+    const result = await createPaymentOrder({
+      pool: pendingPool, userId: '9', keyId: 'key', keySecret: 'secret',
+      fetchImpl: async () => reply(status, { error: 'ambiguous provider response' })
+    });
+    assert.equal(result.status, 502, 'status ' + status);
+    assert.equal(result.body.code, 'PAYMENT_ORDER_PENDING', 'status ' + status);
+    assert.match(result.body.receipt, /^dm_[a-f0-9]{32}$/, 'status ' + status);
+    assert.equal(sql.some(statement => statement.includes("SET status='failed'")), false,
+      'ambiguous status ' + status + ' must remain recoverable');
+  }
+
   const recoveryReceipt = 'dm_' + 'a'.repeat(32);
   const recoverySql = [];
   const recoveryPool = { async query(sql, params) {
