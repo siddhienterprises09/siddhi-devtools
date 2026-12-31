@@ -60,6 +60,52 @@ try {
   assert.equal(engine.rollback(retryApplied.transactionId).status, 'rolled_back');
   assert.equal(fs.readFileSync(retryExisting, 'utf8'), 'Before retry\\n');
 
+  // If apply fails and automatic restoration also fails, retain a retryable
+  // recovery transaction instead of discarding the only backup snapshots.
+  const recoveryFirst = path.join(root, 'recovery-first.txt');
+  const recoverySecond = path.join(root, 'recovery-second.txt');
+  fs.writeFileSync(recoveryFirst, 'First original\\n');
+  fs.writeFileSync(recoverySecond, 'Second original\\n');
+  const recoveryPreview = engine.preview(root, [
+    { path: 'recovery-first.txt', content: 'First applied\\n' },
+    { path: 'recovery-second.txt', content: 'Second proposed\\n' }
+  ]);
+  engine.approve(recoveryPreview.previewId);
+  const recoveryRenameSync = fs.renameSync;
+  let secondApplyFailed = false;
+  let firstRestoreFailed = false;
+  fs.renameSync = function (from, to) {
+    if (!secondApplyFailed && to === recoverySecond) {
+      secondApplyFailed = true;
+      const error = new Error('Simulated apply interruption');
+      error.code = 'EIO';
+      throw error;
+    }
+    if (secondApplyFailed && !firstRestoreFailed && to === recoveryFirst) {
+      firstRestoreFailed = true;
+      const error = new Error('Simulated automatic restore interruption');
+      error.code = 'EIO';
+      throw error;
+    }
+    return recoveryRenameSync.apply(this, arguments);
+  };
+  let recoveryFailure;
+  try {
+    assert.throws(() => engine.apply(recoveryPreview.previewId), error => {
+      recoveryFailure = error;
+      return /Restoration errors: 1/.test(error.message) &&
+        error.recoveryAvailable === true &&
+        typeof error.transactionId === 'string';
+    });
+  } finally {
+    fs.renameSync = recoveryRenameSync;
+  }
+  assert.equal(fs.readFileSync(recoveryFirst, 'utf8'), 'First applied\\n');
+  assert.equal(fs.readFileSync(recoverySecond, 'utf8'), 'Second original\\n');
+  assert.equal(engine.rollback(recoveryFailure.transactionId).status, 'rolled_back');
+  assert.equal(fs.readFileSync(recoveryFirst, 'utf8'), 'First original\\n');
+  assert.equal(fs.readFileSync(recoverySecond, 'utf8'), 'Second original\\n');
+
   // Dangling symlinks are not treated as absent files during preview.
   const danglingLink = path.join(root, 'dangling-link.txt');
   try {
