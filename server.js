@@ -186,7 +186,11 @@ function rateLimit(req, res) {
     for (const [key, entry] of requests) {
       if (now - entry.start > RATE_WINDOW) requests.delete(key);
     }
-    if (requests.size > 10000) requests.clear();
+    while (requests.size > 10000) {
+      const oldestKey = requests.keys().next().value;
+      if (oldestKey === undefined) break;
+      requests.delete(oldestKey);
+    }
   }
 
   let record = requests.get(ip);
