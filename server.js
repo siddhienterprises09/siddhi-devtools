@@ -1085,13 +1085,23 @@ const server = http.createServer(async (req, res) => {
         return send(res,400,{success:false,error:'Invalid verification data.'});
       }
 
-      const result = await dbPool.query(
-        `SELECT id,amount_paise,currency,status,provider_payment_id
-         FROM payments
-         WHERE user_id=$1 AND provider='razorpay' AND provider_order_id=$2
-         LIMIT 1`,
-        [paymentUser.id,orderId]
-      );
+      let result;
+      try {
+        result = await dbPool.query(
+          `SELECT id,amount_paise,currency,status,provider_payment_id
+           FROM payments
+           WHERE user_id=$1 AND provider='razorpay' AND provider_order_id=$2
+           LIMIT 1`,
+          [paymentUser.id,orderId]
+        );
+      } catch (error) {
+        console.error('Payment verification lookup failed:', error.message);
+        return send(res,503,{
+          success:false,
+          code:'PAYMENT_VERIFICATION_DATABASE_UNAVAILABLE',
+          error:'Payment verification is temporarily unavailable. Retry later.'
+        });
+      }
       const payment = result.rows[0];
       if (!payment) return send(res,404,{success:false,error:'Payment order not found.'});
 
@@ -1171,7 +1181,12 @@ const server = http.createServer(async (req, res) => {
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(()=>{});
-        throw error;
+        console.error('Payment verification transaction failed:', error.message);
+        return send(res,503,{
+          success:false,
+          code:'PAYMENT_VERIFICATION_DATABASE_UNAVAILABLE',
+          error:'Payment verification is temporarily unavailable. Retry later.'
+        });
       } finally {
         client.release();
       }
