@@ -11,6 +11,7 @@ const { diagnoseProject } = require('./bin/project-diagnose');
 const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
 const { buildDatabasePoolConfig } = require('./database/pool-config');
+const { isLoopbackRequest } = require('./security/local-request');
 const auth = require('./auth');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
@@ -200,11 +201,6 @@ function rateLimit(req, res) {
   }
 
   return true;
-}
-
-function isLoopbackRequest(req) {
-  const address = String(req.socket.remoteAddress || '').toLowerCase();
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
 function openWindowsPicker(kind, initialDirectory) {
