@@ -893,7 +893,8 @@ const server = http.createServer(async (req, res) => {
       '/api/auth/register',
       '/api/auth/login',
       '/api/auth/logout',
-      '/api/auth/me'
+      '/api/auth/me',
+      '/api/payments/webhook'
     ].includes(url.pathname)
   ) {
     const suppliedKey = req.headers['x-devmate-key'];
