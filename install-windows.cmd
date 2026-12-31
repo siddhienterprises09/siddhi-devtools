@@ -2,6 +2,14 @@
 setlocal
 title DevMate Setup
 
+rem Always run setup from this script's own folder, even when launched elsewhere.
+pushd "%~dp0"
+if errorlevel 1 (
+  echo ERROR: Could not open the DevMate setup folder.
+  pause
+  exit /b 1
+)
+
 echo DevMate - Windows Setup
 echo This installs dependencies only inside this DevMate folder.
 echo It does not require Administrator rights or change other projects.
@@ -42,5 +50,6 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Setup completed. Run start-devmate.cmd to launch DevMate.
+popd
 pause
 exit /b 0
