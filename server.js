@@ -1168,9 +1168,12 @@ const server = http.createServer(async (req, res) => {
         if (updated.rowCount !== 1) throw new Error('Payment update failed.');
 
         await client.query(
-          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at)
-           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days' FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
-          [paymentUser.id]
+          `INSERT INTO subscriptions(user_id,payment_id,plan,status,starts_at,expires_at)
+           SELECT $1,$2,'pro','active',s.start_at,s.start_at + INTERVAL '30 days'
+           FROM (SELECT GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())) AS start_at
+                 FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active') s
+           ON CONFLICT (payment_id) WHERE payment_id IS NOT NULL DO NOTHING`,
+          [paymentUser.id, payment.id]
         );
         await client.query(
           `INSERT INTO payment_email_outbox(payment_id,user_id,email,template)
@@ -1215,7 +1218,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         const result = await dbPool.query(
-          'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+          'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 AND plan = 'pro' AND status = 'active' AND starts_at <= NOW() AND expires_at > NOW() ORDER BY expires_at DESC, id DESC LIMIT 1',
           [user.id]
         );
 
