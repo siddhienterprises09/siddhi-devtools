@@ -67,8 +67,28 @@ function makePool({ duplicate = false } = {}) {
   assert.equal(normal.status, 200);
   assert.equal(normal.body.activated, true);
   assert.equal(normal.body.emailQueued, true);
-  assert.equal(normalPool.calls.some(x => x.q.includes('INSERT INTO subscriptions')), true);
+  const userLockIndex = normalPool.calls.findIndex(x => x.q === 'SELECT id FROM users WHERE id=$1 FOR UPDATE');
+  const paymentUpdateIndex = normalPool.calls.findIndex(x => x.q.startsWith('UPDATE payments SET status='));
+  const subscriptionIndex = normalPool.calls.findIndex(x => x.q.includes('INSERT INTO subscriptions'));
+  assert.ok(userLockIndex >= 0, 'activation must lock the user row');
+  assert.ok(paymentUpdateIndex > userLockIndex, 'user lock must be acquired before payment activation');
+  assert.ok(subscriptionIndex > userLockIndex, 'user lock must be acquired before subscription expiry calculation');
   assert.equal(normalPool.calls.some(x => x.q.includes('INSERT INTO payment_email_outbox')), true);
+
+  const mismatchEvent = {
+    ...event,
+    payload: { payment: { entity: { ...event.payload.payment.entity, amount: 100 } } }
+  };
+  const mismatchBody = Buffer.from(JSON.stringify(mismatchEvent));
+  const mismatchSignature = crypto.createHmac('sha256', secret).update(mismatchBody).digest('hex');
+  const mismatchPool = makePool();
+  const mismatch = await handleRazorpayWebhook({
+    pool: mismatchPool.pool, rawBody: mismatchBody, signature: mismatchSignature,
+    secret, eventId: 'evt_mismatch'
+  });
+  assert.equal(mismatch.status, 409);
+  assert.ok(mismatchPool.calls.some(x => x.q === 'ROLLBACK'));
+  assert.equal(mismatchPool.calls.some(x => x.q.startsWith('UPDATE payments SET status=')), false);
 
   console.log('Payment webhook signature, duplicate-event and activation tests passed.');
 })().catch(error => {
