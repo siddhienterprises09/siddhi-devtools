@@ -1218,7 +1218,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         const result = await dbPool.query(
-          'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 AND plan = 'pro' AND status = 'active' AND starts_at <= NOW() AND expires_at > NOW() ORDER BY expires_at DESC, id DESC LIMIT 1',
+          `SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 AND plan = 'pro' AND status = 'active' AND starts_at <= NOW() AND expires_at > NOW() ORDER BY expires_at DESC, id DESC LIMIT 1`,
           [user.id]
         );
 
@@ -1735,7 +1735,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
             }
 
             const accessResult = await dbPool.query(
-              'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+              `SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 AND plan = 'pro' AND status = 'active' AND starts_at <= NOW() AND expires_at > NOW() ORDER BY expires_at DESC, id DESC LIMIT 1`,
               [accessUser.id]
             );
 
