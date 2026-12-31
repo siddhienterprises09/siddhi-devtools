@@ -124,9 +124,15 @@ npm start
 ## Product roadmap
 Planned areas include better diagnostic explanations, improved onboarding, expanded project analysis, additional developer productivity features, and a DevMate Pro hosted subscription offering.
 
-## DevMate Pro
-**Coming Soon**
-Paid hosted features and subscription pricing have not yet been announced.
+## DevMate Pro payments and email delivery
+The payment activation email worker uses the Resend email API. To enable delivery in a deployment, configure the following protected environment variables in the hosting provider:
+
+- `RESEND_API_KEY`: a private Resend API key with permission to send email.
+- `EMAIL_FROM`: a sender address on a domain verified with Resend, for example `DevMate <support@your-verified-domain.example>`.
+
+Do not commit either value to Git or paste secrets into issues, logs, screenshots, or chat. If either value is absent, payment activation still queues the email, but the worker stays disabled and no email is sent. Failed sends are retried automatically up to five attempts; after that, the outbox row is marked failed for operator review. Configure and verify the sender domain with Resend before enabling this in production. This repository change does not configure a live provider account or deploy environment variables.
+
+The hosted Pro payment offering is not announced as generally available until payment configuration, end-to-end tests, operational monitoring and release checks are complete.
 
 ## Support & repository
 - Website: https://devmate-siddhi.onrender.com/
