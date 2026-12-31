@@ -153,6 +153,21 @@ CREATE TABLE IF NOT EXISTS payment_disputes (
 CREATE INDEX IF NOT EXISTS idx_payment_disputes_payment
     ON payment_disputes(payment_id, status);
 
+-- Record processed refunds individually so partial and cumulative refunds can
+-- be reconciled without losing provider-level refund identifiers.
+CREATE TABLE IF NOT EXISTS payment_refunds (
+    refund_id TEXT PRIMARY KEY,
+    payment_id BIGINT NOT NULL REFERENCES payments(id),
+    amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+    currency TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('processed', 'failed', 'pending')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment
+    ON payment_refunds(payment_id, status);
+
 -- Suspended subscriptions are inaccessible while a chargeback is under review.
 ALTER TABLE subscriptions
     DROP CONSTRAINT IF EXISTS subscriptions_status_check;
