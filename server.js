@@ -12,6 +12,7 @@ const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
 const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
+const { hasActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
@@ -1155,16 +1156,7 @@ const server = http.createServer(async (req, res) => {
         );
 
         const row = result.rows[0] || null;
-        const startsAt = row && row.starts_at
-          ? new Date(row.starts_at).getTime() : 0;
-        const expiresAt = row && row.expires_at
-          ? new Date(row.expires_at).getTime() : Infinity;
-        const validPro = Boolean(
-          row && row.plan === 'pro' && row.status === 'active' &&
-          Number.isFinite(startsAt) && startsAt <= Date.now() &&
-          (expiresAt === Infinity ||
-            (Number.isFinite(expiresAt) && expiresAt > Date.now()))
-        );
+        const validPro = hasActiveProSubscription(row);
 
         return send(res, 200, {
           success: true,
@@ -1681,22 +1673,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
             );
 
             const accessRow = accessResult.rows[0] || null;
-            const now = Date.now();
-            const startsAt = accessRow && accessRow.starts_at
-              ? new Date(accessRow.starts_at).getTime()
-              : 0;
-            const expiresAt = accessRow && accessRow.expires_at
-              ? new Date(accessRow.expires_at).getTime()
-              : Infinity;
-
-            const hasActivePro = Boolean(
-              accessRow &&
-              accessRow.plan === 'pro' &&
-              accessRow.status === 'active' &&
-              Number.isFinite(startsAt) &&
-              startsAt <= now &&
-              (expiresAt === Infinity || (Number.isFinite(expiresAt) && expiresAt > now))
-            );
+            const hasActivePro = hasActiveProSubscription(accessRow);
 
             if (!hasActivePro) {
               return send(res, 403, {
