@@ -15,7 +15,7 @@ const event = {
 const rawBody = Buffer.from(JSON.stringify(event));
 const signature = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
 
-function makePool({ duplicate = false } = {}) {
+function makePool({ duplicate = false, alreadyVerified = false } = {}) {
   const calls = [];
   const client = {
     async query(sql, params) {
@@ -32,7 +32,7 @@ function makePool({ duplicate = false } = {}) {
       if (q.includes('FROM payments p JOIN users u')) {
         return { rowCount: 1, rows: [{
           id: '7', user_id: '9', amount_paise: 49900, currency: 'INR',
-          status: 'pending', provider_payment_id: null, email: 'buyer@example.test'
+          status: alreadyVerified ? 'verified' : 'pending', provider_payment_id: alreadyVerified ? 'pay_123abc' : null, email: 'buyer@example.test'
         }] };
       }
       if (q.startsWith('UPDATE payments SET status=')) return { rowCount: 1, rows: [] };
@@ -85,6 +85,17 @@ function makePool({ duplicate = false } = {}) {
   assert.ok(ownerReadIndex >= 0, 'webhook should first read the payment owner without a row lock');
   assert.ok(userLockIndex > ownerReadIndex, 'webhook must lock user after owner lookup');
   assert.ok(paymentLockIndex > userLockIndex, 'webhook must lock payment after user lock');
+
+  // A distinct webhook event for an already-verified payment must not
+  // activate another subscription or enqueue another activation email.
+  const replayPool = makePool({ alreadyVerified: true });
+  const replay = await handleRazorpayWebhook({
+    pool: replayPool.pool, rawBody, signature, secret, eventId: 'evt_replayed_payment'
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.alreadyVerified, true);
+  assert.equal(replayPool.calls.some(x => x.q.includes('INSERT INTO subscriptions')), false);
+  assert.equal(replayPool.calls.some(x => x.q.includes('INSERT INTO payment_email_outbox')), false);
 
   const mismatchEvent = {
     ...event,
