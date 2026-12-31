@@ -78,7 +78,12 @@ async function createPaymentOrder({
   }
 
   if (!response.ok || !order.id) {
-    if (response.status >= 400 && response.status < 500) {
+    // Timeout, throttling and conflict responses can be ambiguous: the
+    // provider may already have created an order. Keep the local record
+    // pending so receipt-based recovery can reconcile it safely.
+    const definitiveRejection = response.status >= 400 && response.status < 500 &&
+      ![408, 409, 425, 429].includes(response.status);
+    if (definitiveRejection) {
       await pool.query(
         "UPDATE payments SET status='failed' WHERE id=$1 AND status='pending'",
         [paymentRecordId]
@@ -88,10 +93,8 @@ async function createPaymentOrder({
       status: 502,
       body: {
         success: false,
-        code: response.status >= 400 && response.status < 500
-          ? 'PAYMENT_PROVIDER_REJECTED'
-          : 'PAYMENT_ORDER_PENDING',
-        ...(response.status >= 400 && response.status < 500 ? {} : { receipt }),
+        code: definitiveRejection ? 'PAYMENT_PROVIDER_REJECTED' : 'PAYMENT_ORDER_PENDING',
+        ...(definitiveRejection ? {} : { receipt }),
         error: 'Razorpay order creation could not be confirmed.'
       }
     };
