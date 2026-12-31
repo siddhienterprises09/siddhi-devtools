@@ -10,8 +10,10 @@ const AdmZip = require('adm-zip');
 const { diagnoseProject } = require('./bin/project-diagnose');
 const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
+const { buildDatabasePoolConfig } = require('./database/pool-config');
 const auth = require('./auth');
-const dbPool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5, connectionTimeoutMillis: 10000 }) : null;
+const dbPoolConfig = buildDatabasePoolConfig(process.env);
+const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
 const smartFix = createSmartFixEngine();
 
