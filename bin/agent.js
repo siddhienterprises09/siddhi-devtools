@@ -700,6 +700,16 @@ const server = http.createServer(async (req, res) => {
 
     const body = await readBody(req);
 
+    // Do not expose local AI generation until the Local Agent can verify
+    // the same Pro entitlement enforced by the hosted API.
+    if (req.url === '/api/smart-fix/ai-generate') {
+      return send(res, 403, {
+        success: false,
+        code: 'PRO_ENTITLEMENT_UNAVAILABLE',
+        error: 'AI code generation is disabled in Local Agent mode until secure Pro subscription verification is available.'
+      }, origin);
+    }
+
     if (req.url === '/api/diagnose') {
       const report = diagnoseProject(body.projectPath);
       return send(res, 200, report, origin);
