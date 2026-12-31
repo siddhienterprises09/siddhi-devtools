@@ -62,7 +62,10 @@ async function deliverWithResend(row, { apiKey, from }) {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + apiKey,
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      // Stable key prevents duplicate sends when the provider accepted a request
+      // but the worker lost the response before persisting the outbox status.
+      'Idempotency-Key': 'devmate-payment-email-' + row.id
     },
     body: JSON.stringify({
       from,
