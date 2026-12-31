@@ -1905,36 +1905,54 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
   });
 });
 
-server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
-  console.log('DevMate access key loaded securely.');
-  console.log('Dashboard API authentication is enabled.');
-  console.log(`DevMate v${VERSION} running on port ${PORT}`);
-  if (dbPool) {
-    dbPool.query('SELECT 1')
-      .then(() => {
-        console.log('PostgreSQL connection verified.');
-        const schema = fs.readFileSync(
-          path.join(__dirname, 'database', 'schema.sql'),
-          'utf8'
-        );
-        return dbPool.query(schema);
-      })
-      .then(async () => {
-      console.log('PostgreSQL database schema initialized.');
-
-      const adminEmail = (process.env.ADMIN_EMAIL || '').trim();
-      if (adminEmail) {
-        const promoted = await dbPool.query(
-          "UPDATE users SET role='admin' WHERE lower(email)=lower($1)",
-          [adminEmail]
-        );
-        console.log('Admin account provisioning checked:', promoted.rowCount, 'matching account(s).');
-      } else {
-        console.log('ADMIN_EMAIL not configured; no admin account promoted.');
-      }
-    })
-      .catch(() => console.error('PostgreSQL initialization failed; check database configuration and schema.'));
-  } else {
-    console.log('PostgreSQL DATABASE_URL is not configured.');
+async function initializeDatabase() {
+  if (!dbPool) {
+    console.log('PostgreSQL DATABASE_URL is not configured; starting without database.');
+    return;
   }
-});
+
+  await dbPool.query('SELECT 1');
+  console.log('PostgreSQL connection verified.');
+
+  const schema = fs.readFileSync(
+    path.join(__dirname, 'database', 'schema.sql'),
+    'utf8'
+  );
+  await dbPool.query(schema);
+  console.log('PostgreSQL database schema initialized.');
+
+  const adminEmail = (process.env.ADMIN_EMAIL || '').trim();
+  if (adminEmail) {
+    const promoted = await dbPool.query(
+      "UPDATE users SET role='admin' WHERE lower(email)=lower($1)",
+      [adminEmail]
+    );
+    console.log('Admin account provisioning checked:', promoted.rowCount, 'matching account(s).');
+  } else {
+    console.log('ADMIN_EMAIL not configured; no admin account promoted.');
+  }
+}
+
+async function startServer() {
+  try {
+    await initializeDatabase();
+  } catch (error) {
+    console.error(
+      'PostgreSQL initialization failed; server will not start:',
+      error && error.message ? error.message : 'Unknown database initialization error.'
+    );
+    if (dbPool) {
+      await dbPool.end().catch(() => {});
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
+    console.log('DevMate access key loaded securely.');
+    console.log('Dashboard API authentication is enabled.');
+    console.log(`DevMate v${VERSION} running on port ${PORT}`);
+  });
+}
+
+startServer();
