@@ -33,16 +33,16 @@ try {
   // Per-user ownership: another account cannot approve, apply or roll back.
   const ownership = createSmartFixEngine();
   const ownedPreview = ownership.preview(root, [
-    { path: 'sample.txt', content: 'Owned update\\n' }
+    { path: 'sample.txt', content: 'Owned update\n' }
   ], 'user-a');
   assert.throws(() => ownership.approve(ownedPreview.previewId, 'user-b'), /not found/i);
   assert.throws(() => ownership.apply(ownedPreview.previewId, 'user-b'), /not found/i);
   ownership.approve(ownedPreview.previewId, 'user-a');
   const ownedApply = ownership.apply(ownedPreview.previewId, 'user-a');
   assert.throws(() => ownership.rollback(ownedApply.transactionId, 'user-b'), /not found/i);
-  assert.equal(fs.readFileSync(target, 'utf8'), 'Owned update\\n');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Owned update\n');
   ownership.rollback(ownedApply.transactionId, 'user-a');
-  assert.equal(fs.readFileSync(target, 'utf8'), 'User changed this file\\n');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
 
   // Reject traversal and absolute paths before any write.
   assert.throws(
