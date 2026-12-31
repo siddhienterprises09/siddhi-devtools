@@ -180,8 +180,16 @@ function send(res, status, data) {
 function rateLimit(req, res) {
   const ip = req.socket.remoteAddress || 'unknown';
   const now = Date.now();
-  let record = requests.get(ip);
 
+  // Bound the in-memory limiter map and discard expired windows periodically.
+  if (requests.size > 10000 || requests.size % 100 === 0) {
+    for (const [key, entry] of requests) {
+      if (now - entry.start > RATE_WINDOW) requests.delete(key);
+    }
+    if (requests.size > 10000) requests.clear();
+  }
+
+  let record = requests.get(ip);
   if (!record || now - record.start > RATE_WINDOW) {
     record = { start: now, count: 0 };
   }
@@ -218,6 +226,26 @@ async function enforceMonthlyUsage(pool, userId, feature, limit) {
   return result.rows[0]
     ? { allowed: true, used: Number(result.rows[0].usage_count), limit }
     : { allowed: false, used: limit, limit };
+}
+
+async function enforceDiagnosticQuota(req, res) {
+  if (!dbPool) return true;
+  const user = await authenticatedUser(dbPool, req);
+  if (!user) return true;
+  const entitlement = await activeSubscription(dbPool, user.id);
+  const limit = entitlement.isPro ? 1000 : 50;
+  const quota = await enforceMonthlyUsage(dbPool, user.id, 'diagnostics', limit);
+  if (quota.allowed) return true;
+  send(res, 429, {
+    success: false,
+    code: 'USAGE_LIMIT_REACHED',
+    plan: entitlement.plan,
+    feature: 'diagnostics',
+    used: quota.used,
+    limit: quota.limit,
+    message: 'Monthly diagnostic limit reached. Upgrade to Pro for a higher limit.'
+  });
+  return false;
 }
 
 async function activeSubscription(pool, userId) {
@@ -1625,27 +1653,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
 
 
 
-      // Monthly quota for authenticated hosted diagnostic accounts.
-      // Anonymous/local usage keeps the existing free diagnostic behavior.
-      if (dbPool && (url.pathname === '/api/diagnose' || url.pathname === '/api/scan')) {
-        const quotaUser = await authenticatedUser(dbPool, req);
-        if (quotaUser) {
-          const entitlement = await activeSubscription(dbPool, quotaUser.id);
-          const monthlyLimit = entitlement.isPro ? 1000 : 50;
-          const quota = await enforceMonthlyUsage(dbPool, quotaUser.id, 'diagnostics', monthlyLimit);
-          if (!quota.allowed) {
-            return send(res, 429, {
-              success: false,
-              code: 'USAGE_LIMIT_REACHED',
-              plan: entitlement.plan,
-              feature: 'diagnostics',
-              used: quota.used,
-              limit: quota.limit,
-              message: 'Monthly diagnostic limit reached. Upgrade to Pro for a higher limit.'
-            });
-          }
-        }
-      }
+
 
       if (url.pathname === '/api/local-ai-test') {
         const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
@@ -2017,10 +2025,22 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
           });
         }
 
+        if (!(await enforceDiagnosticQuota(req, res))) return;
         return send(res, 200, diagnose(log, body.environment));
       }
 
       if (url.pathname === '/api/scan') {
+        if (typeof body.zip !== 'string' || !body.zip.trim() ||
+            body.zip.length > Math.ceil(MAX_ZIP * 1.5) ||
+            !/^[A-Za-z0-9+/]*={0,2}$/.test(body.zip.replace(/^data:application\/zip;base64,/, ''))) {
+          return send(res, 400, { success: false, error: 'A valid ZIP upload is required.' });
+        }
+        const zipData = body.zip.replace(/^data:application\/zip;base64,/, '');
+        const zipHeader = Buffer.from(zipData.slice(0, 8), 'base64');
+        if (zipHeader.length < 4 || zipHeader[0] !== 0x50 || zipHeader[1] !== 0x4b) {
+          return send(res, 400, { success: false, error: 'Invalid ZIP file signature.' });
+        }
+        if (!(await enforceDiagnosticQuota(req, res))) return;
         const result = scanProject(body.zip, body.filename);
         return send(res, 200, result);
       }
