@@ -534,8 +534,8 @@ switch (command) {
     }
     try {
       const token = await promptForToken();
-      saveCliToken(token);
       const account = await cliAccount('whoami', token);
+      saveCliToken(token);
       console.log('Signed in as ' + account.user.email + ' (' + account.subscription.plan.toUpperCase() + ').');
       console.log('CLI token saved in your user profile.');
     } catch (error) {
@@ -573,6 +573,9 @@ switch (command) {
         console.log('CLI token revoked on the server.');
       } catch (error) {
         console.error('Server revocation could not be confirmed: ' + error.message);
+        console.error('Local credentials were kept so you can retry revocation.');
+        process.exitCode = 1;
+        break;
       }
     }
     try { fs.unlinkSync(credentialPath()); } catch {}
