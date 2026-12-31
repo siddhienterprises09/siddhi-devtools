@@ -75,6 +75,14 @@ function makePool({ duplicate = false } = {}) {
   assert.ok(subscriptionIndex > userLockIndex, 'user lock must be acquired before subscription expiry calculation');
   assert.equal(normalPool.calls.some(x => x.q.includes('INSERT INTO payment_email_outbox')), true);
 
+  // Webhook must acquire the user lock before taking the payment row lock,
+  // matching browser verification and preventing lock-order inversion.
+  const ownerReadIndex = normalPool.calls.findIndex(x => x.q.startsWith('SELECT p.id,p.user_id'));
+  const paymentLockIndex = normalPool.calls.findIndex(x => x.q.startsWith('SELECT p.id,p.user_id,p.amount_paise'));
+  assert.ok(ownerReadIndex >= 0, 'webhook should first read the payment owner without a row lock');
+  assert.ok(userLockIndex > ownerReadIndex, 'webhook must lock user after owner lookup');
+  assert.ok(paymentLockIndex > userLockIndex, 'webhook must lock payment after user lock');
+
   const mismatchEvent = {
     ...event,
     payload: { payment: { entity: { ...event.payload.payment.entity, amount: 100 } } }
