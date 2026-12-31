@@ -1000,8 +1000,17 @@ const server = http.createServer(async (req, res) => {
           signal:AbortSignal.timeout(20000)
         });
         order = await response.json().catch(()=>({}));
-        if (!response.ok || !order.id)
-          const e=order.error||{}; console.error('Razorpay order API rejected:',JSON.stringify({status:response.status,code:e.code||null,description:String(e.description||'No description').slice(0,200),reason:e.reason||null,field:e.field||null})); return send(res,502,{success:false,error:'Razorpay order creation failed.'});
+        if (!response.ok || !order.id) {
+          const e = order.error || {};
+          console.error('Razorpay order API rejected:', JSON.stringify({
+            status: response.status,
+            code: e.code || null,
+            description: String(e.description || 'No description').slice(0, 200),
+            reason: e.reason || null,
+            field: e.field || null
+          }));
+          return send(res, 502, { success: false, error: 'Razorpay order creation failed.' });
+        }
       } catch (error) {
         console.error('Razorpay order error:',error.message);
         return send(res,502,{success:false,error:'Razorpay Sandbox unavailable.'});
