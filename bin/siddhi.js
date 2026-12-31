@@ -476,6 +476,7 @@ function readDoctorInput(doctorArgs) {
   process.exitCode = 1;
 }
 
+;(async () => {
 switch (command) {
   case 'login': {
     const token = args[1];
@@ -693,3 +694,7 @@ switch (command) {
     help();
     process.exitCode = 1;
 }
+})().catch(error => {
+  console.error(error.message || 'CLI command failed.');
+  process.exitCode = 1;
+});
