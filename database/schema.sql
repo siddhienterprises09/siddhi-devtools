@@ -85,3 +85,17 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_user
     ON api_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_api_tokens_expiry
     ON api_tokens(expires_at);
+
+
+-- Monthly server-enforced usage accounting for paid features.
+CREATE TABLE IF NOT EXISTS usage_counters (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    feature TEXT NOT NULL,
+    period_start DATE NOT NULL,
+    usage_count INTEGER NOT NULL DEFAULT 0 CHECK (usage_count >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, feature, period_start)
+);
+
+CREATE INDEX IF NOT EXISTS idx_usage_counters_period
+    ON usage_counters(period_start, feature);
