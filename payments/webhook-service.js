@@ -31,7 +31,8 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
   const type = event.event;
   const supported = new Set([
     'payment.captured', 'refund.processed',
-    'payment.dispute.created', 'payment.dispute.won',
+    'payment.dispute.created', 'payment.dispute.under_review',
+    'payment.dispute.action_required', 'payment.dispute.won',
     'payment.dispute.lost', 'payment.dispute.closed'
   ]);
   if (!supported.has(type))
@@ -195,8 +196,10 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
     }
 
     const disputeStatus = type === 'payment.dispute.created' ? 'open'
-      : type === 'payment.dispute.won' ? 'won'
-        : type === 'payment.dispute.lost' ? 'lost' : 'closed';
+      : type === 'payment.dispute.under_review' ? 'under_review'
+        : type === 'payment.dispute.action_required' ? 'action_required'
+          : type === 'payment.dispute.won' ? 'won'
+            : type === 'payment.dispute.lost' ? 'lost' : 'closed';
     await client.query(
       `INSERT INTO payment_disputes(dispute_id,payment_id,status)
        VALUES ($1,$2,$3)
@@ -205,7 +208,7 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
       [entity.id, row.id, disputeStatus]
     );
 
-    if (disputeStatus === 'open') {
+    if (['open', 'under_review', 'action_required'].includes(disputeStatus)) {
       await client.query(
         `UPDATE subscriptions SET status='suspended'
          WHERE payment_id=$1 AND status='active'`,
@@ -223,14 +226,21 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
          FROM payment_refunds WHERE payment_id=$1 AND status='processed'`,
         [row.id]
       );
-      if (Number(refundTotals.rows[0]?.refunded_paise || 0) < Number(row.amount_paise)) {
+      const otherOpen = await client.query(
+        `SELECT COUNT(*)::int AS unresolved
+         FROM payment_disputes
+         WHERE payment_id=$1 AND status IN ('open','under_review','action_required')`,
+        [row.id]
+      );
+      if (Number(refundTotals.rows[0]?.refunded_paise || 0) < Number(row.amount_paise) &&
+          Number(otherOpen.rows[0]?.unresolved || 0) === 0) {
         await client.query(
           `UPDATE subscriptions SET status='active'
            WHERE payment_id=$1 AND status='suspended'
              AND starts_at <= NOW() AND expires_at > NOW()`,
           [row.id]
         );
-      } else {
+      } else if (Number(refundTotals.rows[0]?.refunded_paise || 0) >= Number(row.amount_paise)) {
         await client.query(
           `UPDATE subscriptions SET status='cancelled'
            WHERE payment_id=$1 AND status='suspended'`,
