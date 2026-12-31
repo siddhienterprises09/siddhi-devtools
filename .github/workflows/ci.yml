@@ -2,7 +2,7 @@ name: DevMate CI
 
 on:
   push:
-    branches: [main, "devmate-*"]
+    branches: [main, "devmate-*", "phase1-*"]
   pull_request:
     branches: [main]
   schedule:
