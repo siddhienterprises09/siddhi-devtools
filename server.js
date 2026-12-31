@@ -1149,6 +1149,12 @@ const server = http.createServer(async (req, res) => {
            SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days' FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
           [paymentUser.id]
         );
+        await client.query(
+          `INSERT INTO payment_email_outbox(payment_id,user_id,email,template)
+           VALUES ($1,$2,$3,'pro-activated')
+           ON CONFLICT (payment_id,template) DO NOTHING`,
+          [payment.id, paymentUser.id, paymentUser.email]
+        );
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(()=>{});
