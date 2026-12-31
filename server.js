@@ -231,7 +231,14 @@ async function enforceMonthlyUsage(pool, userId, feature, limit) {
 async function enforceDiagnosticQuota(req, res) {
   if (!dbPool) return true;
   const user = await authenticatedUser(dbPool, req);
-  if (!user) return true;
+  if (!user) {
+    send(res, 401, {
+      success: false,
+      code: 'AUTHENTICATION_REQUIRED',
+      message: 'Sign in to your DevMate account to use monthly diagnostics.'
+    });
+    return false;
+  }
   const entitlement = await activeSubscription(dbPool, user.id);
   const limit = entitlement.isPro ? 1000 : 50;
   const quota = await enforceMonthlyUsage(dbPool, user.id, 'diagnostics', limit);
