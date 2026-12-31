@@ -1573,13 +1573,6 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
         return send(res, 200, diagnoseProject(body.projectPath));
       }
 
-        let smartFixUserId = 'local';
-        if (dbPool) {
-          const smartFixUser = await auth.currentUser(dbPool, req);
-          if (!smartFixUser) return send(res, 401, { error: 'Login required for Smart Fix.' });
-          smartFixUserId = String(smartFixUser.id);
-        }
-        const route = url.pathname;
       if (url.pathname.startsWith('/api/smart-fix/')) {
         let smartFixUserId = 'local';
         if (dbPool) {
