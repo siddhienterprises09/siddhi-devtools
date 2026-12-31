@@ -75,6 +75,23 @@ CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 ALTER TABLE payments
     ADD COLUMN IF NOT EXISTS provider_receipt TEXT;
 
+-- Refuse to build the unique index if a pre-existing installation already
+-- contains duplicate non-NULL receipts. Never choose or delete a payment row
+-- automatically; an operator must reconcile those records explicitly.
+DO $
+BEGIN
+    IF EXISTS (
+        SELECT provider_receipt
+        FROM payments
+        WHERE provider_receipt IS NOT NULL
+        GROUP BY provider_receipt
+        HAVING COUNT(*) > 1
+    ) THEN
+        RAISE EXCEPTION
+            'Cannot create unique provider receipt index: duplicate non-NULL provider_receipt values exist; reconcile them manually before migration.';
+    END IF;
+END $;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique
     ON payments(provider_receipt);
 
