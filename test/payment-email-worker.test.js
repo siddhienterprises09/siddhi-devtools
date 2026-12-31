@@ -53,6 +53,7 @@ function makePool({ attempts = 0, exhausted = false } = {}) {
     assert.equal(result.sent, true);
     assert.equal(request.url, 'https://api.resend.com/emails');
     assert.equal(request.options.headers.Authorization, 'Bearer test-key');
+    assert.equal(request.options.headers['Idempotency-Key'], 'devmate-payment-email-3');
     assert.ok(pool.calls.some(x => x.q.includes("status='sent'")));
 
     global.fetch = async () => ({
@@ -69,6 +70,41 @@ function makePool({ attempts = 0, exhausted = false } = {}) {
     assert.equal(failed.sent, false);
     assert.equal(failed.failedPermanently, false);
     assert.ok(failedPool.calls.some(x => x.q.includes("status=$2")));
+
+    // The fifth failed delivery attempt must become permanently failed.
+    {
+      const finalPool = makePool({ attempts: 4 });
+      global.fetch = async () => ({
+        ok: false,
+        async json() { return { message: 'final provider rejection' }; }
+      });
+      const finalResult = await processNextEmail(finalPool, {
+        apiKey: 'test-key', from: 'DevMate <test@example.test>'
+      });
+      assert.equal(finalResult.sent, false);
+      assert.equal(finalResult.failedPermanently, true);
+      const finalUpdate = finalPool.calls.find(x => x.q.includes('SET status=$2'));
+      assert.equal(finalUpdate.params[1], 'failed');
+      assert.equal(finalUpdate.params[3], 480,
+        'fifth attempt uses capped exponential retry delay before terminal failure');
+    }
+
+    // Retry delay should grow from 30 seconds on the first attempt to
+    // 60 seconds on the second attempt.
+    {
+      const retryPool = makePool({ attempts: 1 });
+      global.fetch = async () => ({
+        ok: false,
+        async json() { return { message: 'temporary provider rejection' }; }
+      });
+      const retryResult = await processNextEmail(retryPool, {
+        apiKey: 'test-key', from: 'DevMate <test@example.test>'
+      });
+      assert.equal(retryResult.failedPermanently, false);
+      const retryUpdate = retryPool.calls.find(x => x.q.includes('SET status=$2'));
+      assert.equal(retryUpdate.params[1], 'pending');
+      assert.equal(retryUpdate.params[3], 60);
+    }
 
     // Shutdown must wait for an in-flight provider request and outbox update.
     {
