@@ -14,4 +14,7 @@ assert.doesNotMatch(paymentsTable[1], /provider_receipt TEXT UNIQUE/,
 assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique\s+ON payments\(provider_receipt\)/,
   'one explicit unique index must enforce receipt uniqueness');
 
-console.log('PASS: payment receipt uniqueness uses one explicit index for fresh and upgraded databases.');
+assert.match(schema, /CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_payment_unique\s+ON subscriptions\(payment_id\)/,
+  'one payment must not create multiple subscription entitlements');
+
+console.log('PASS: payment receipt and subscription-payment uniqueness indexes are present.');
