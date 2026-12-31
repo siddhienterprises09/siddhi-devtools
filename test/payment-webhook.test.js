@@ -22,6 +22,7 @@ function makePool({ duplicate = false } = {}) {
       const q = String(sql).replace(/\s+/g, ' ').trim();
       calls.push({ q, params });
       if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK') return { rowCount: null, rows: [] };
+      if (q === 'SELECT id FROM users WHERE id=$1 FOR UPDATE') return { rowCount: 1, rows: [{ id: '9' }] };
       if (q.includes('INSERT INTO payment_webhook_events')) {
         return { rowCount: duplicate ? 0 : 1, rows: duplicate ? [] : [{ event_id: 'evt_1' }] };
       }
