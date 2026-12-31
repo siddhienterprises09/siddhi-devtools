@@ -33,7 +33,41 @@ async function postDiagnose(log, environment = "Auto Detect", contentType = "app
   });
 }
 
+async function assertDatabaseStartupFailureStopsServer() {
+  const failedServer = spawn(process.execPath, ["server.js"], {
+    env: {
+      ...process.env,
+      PORT: String(PORT + 1),
+      HOST: "127.0.0.1",
+      DATABASE_URL: "postgres://devmate_test:invalid@127.0.0.1:1/devmate_test",
+      DEVMATE_ACCESS_KEY: "a".repeat(64)
+    },
+    stdio: "ignore"
+  });
+
+  const exitCode = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      failedServer.kill();
+      reject(new Error("Server did not exit after database initialization failure"));
+    }, 5000);
+
+    failedServer.once("error", error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    failedServer.once("close", code => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+
+  assert.equal(exitCode, 1, "Server must exit when configured database initialization fails");
+  console.log("PASS: Database initialization failure prevents server startup");
+}
+
 async function runTests() {
+  await assertDatabaseStartupFailureStopsServer();
+
   server = spawn(process.execPath, ["server.js"], {
     env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1" },
     stdio: "ignore"
