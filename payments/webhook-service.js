@@ -61,6 +61,10 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
       await client.query('ROLLBACK');
       return { status: 404, body: { success: false, error: 'Payment order not found; provider may retry.' } };
     }
+    // Serialize subscription expiry updates for the same user. Different orders
+    // can be captured concurrently, so locking only the payment row is insufficient.
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [row.user_id]);
+
     if (Number(row.amount_paise) !== Number(payment.amount) || row.currency !== payment.currency) {
       await client.query('ROLLBACK');
       return { status: 409, body: { success: false, error: 'Payment amount or currency mismatch.' } };
