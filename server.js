@@ -283,20 +283,32 @@ function readBody(req, res) {
           success: false,
           error: 'Request body exceeds the allowed size.'
         });
-       resolve(null);
-        req.pause();
+        // Drain and discard the rest of the request so keep-alive sockets
+        // are not left paused with unread attacker-controlled bytes.
+        resolve(null);
+        req.resume();
         return;
       }
 
-      body += chunk.toString('utf8');
+      if (!rejected) body += chunk.toString('utf8');
     });
 
     req.on('end', () => {
       if (!rejected) resolve(body);
     });
 
+    req.on('aborted', () => {
+      if (!rejected) {
+        rejected = true;
+        resolve(null);
+      }
+    });
+
     req.on('error', err => {
-      if (!rejected) reject(err);
+      if (!rejected) {
+        rejected = true;
+        reject(err);
+      }
     });
   });
 }
