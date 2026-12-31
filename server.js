@@ -15,6 +15,7 @@ const { isLoopbackRequest } = require('./security/local-request');
 const { hasActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder } = require('./payments/order-service');
+const { handleRazorpayWebhook } = require('./payments/webhook-service');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -853,6 +854,37 @@ function scanProject(base64, filename) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+
+  // Razorpay server-to-server webhook. This route intentionally bypasses the
+  // dashboard access-key and browser-origin checks; authenticity is established
+  // only by the HMAC signature over the exact raw request body.
+  if (url.pathname === '/api/payments/webhook') {
+    if (req.method !== 'POST') return send(res, 405, { success: false, error: 'Method not allowed.' });
+    if (!dbPool) return send(res, 503, { success: false, error: 'Payment service unavailable.' });
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+      return send(res, 415, { success: false, error: 'Use application/json.' });
+    }
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      console.error('Razorpay webhook secret is not configured.');
+      return send(res, 503, { success: false, error: 'Webhook service is not configured.' });
+    }
+    const raw = await readBody(req, res);
+    if (raw === null || res.writableEnded) return;
+    try {
+      const result = await handleRazorpayWebhook({
+        pool: dbPool,
+        rawBody: Buffer.from(raw, 'utf8'),
+        signature: req.headers['x-razorpay-signature'],
+        eventId: req.headers['x-razorpay-event-id'],
+        secret: webhookSecret
+      });
+      return send(res, result.status, result.body);
+    } catch (error) {
+      console.error('Razorpay webhook processing failed:', error.message);
+      return send(res, 503, { success: false, error: 'Webhook processing is temporarily unavailable. Retry later.' });
+    }
+  }
 
   if (
     url.pathname.startsWith('/api/') &&
