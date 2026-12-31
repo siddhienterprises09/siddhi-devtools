@@ -1,9 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { processNextEmail, activationMessage } = require('../payments/email-worker');
+const { processNextEmail, activationMessage, claimEmail } = require('../payments/email-worker');
 
-function makePool({ attempts = 0 } = {}) {
+function makePool({ attempts = 0, exhausted = false } = {}) {
   const calls = [];
   let selected = false;
   return {
@@ -14,8 +14,9 @@ function makePool({ attempts = 0 } = {}) {
           const q = String(sql).replace(/\\s+/g, ' ').trim();
           calls.push({ q, params });
           if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK') return { rows: [], rowCount: null };
+          if (q.includes("SET status='failed',locked_until=NULL")) return { rows: [], rowCount: exhausted ? 1 : 0 };
           if (q.includes('FROM payment_email_outbox')) {
-            if (selected) return { rows: [], rowCount: 0 };
+            if (selected || exhausted) return { rows: [], rowCount: 0 };
             selected = true;
             return { rows: [{ id: '3', payment_id: '8', user_id: '9', email: 'buyer@example.test', template: 'pro-activated', attempts }] };
           }
@@ -58,6 +59,11 @@ function makePool({ attempts = 0 } = {}) {
       ok: false,
       async json() { return { message: 'provider unavailable' }; }
     });
+    const exhaustedPool = makePool({ attempts: 5, exhausted: true });
+    const exhausted = await claimEmail(exhaustedPool);
+    assert.equal(exhausted, null);
+    assert.ok(exhaustedPool.calls.some(x => x.q.includes("SET status='failed',locked_until=NULL")));
+
     const failedPool = makePool();
     const failed = await processNextEmail(failedPool, { apiKey: 'test-key', from: 'DevMate <test@example.test>' });
     assert.equal(failed.sent, false);
