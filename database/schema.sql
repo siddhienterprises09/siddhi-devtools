@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS payments (
     provider TEXT NOT NULL DEFAULT 'razorpay',
     provider_order_id TEXT UNIQUE,
     provider_payment_id TEXT UNIQUE,
-    provider_receipt TEXT UNIQUE,
+    provider_receipt TEXT,
     amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
     currency TEXT NOT NULL DEFAULT 'INR',
     status TEXT NOT NULL DEFAULT 'pending'
