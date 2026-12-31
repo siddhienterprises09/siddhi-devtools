@@ -96,13 +96,55 @@ function saveCliToken(token) {
   }
   const dir = path.dirname(credentialPath());
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(credentialPath(), JSON.stringify({ token }) + '\\n', { mode: 0o600 });
+  fs.writeFileSync(credentialPath(), JSON.stringify({ token }) + '\n', { mode: 0o600 });
   if (process.platform !== 'win32') fs.chmodSync(credentialPath(), 0o600);
   else {
     const identity = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
     const icacls = spawnSync('icacls', [credentialPath(), '/inheritance:r', '/grant:r', `${identity}:(F)`], { encoding: 'utf8', windowsHide: true });
     if (icacls.status !== 0) throw new Error('Could not restrict CLI credential file permissions. Use SIDDHI_API_TOKEN instead.');
   }
+}
+
+
+function promptForToken() {
+  if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== 'function') {
+    return Promise.reject(new Error('Run siddhi login in an interactive terminal so the token can be entered without echo.'));
+  }
+  return new Promise((resolve, reject) => {
+    let value = '';
+    const input = process.stdin;
+    const wasRaw = input.isRaw;
+    process.stdout.write('Paste DevMate CLI token (input hidden): ');
+    input.setRawMode(true);
+    input.resume();
+    const onData = chunk => {
+      for (const char of chunk.toString('utf8')) {
+        if (char === '\\u0003') {
+          cleanup();
+          process.stdout.write('\\n');
+          reject(new Error('Login cancelled.'));
+          return;
+        }
+        if (char === '\\r' || char === '\\n') {
+          cleanup();
+          process.stdout.write('\\n');
+          resolve(value.trim());
+          return;
+        }
+        if (char === '\\u007f' || char === '\\b') {
+          value = value.slice(0, -1);
+        } else if (char >= ' ' && char <= '~') {
+          value += char;
+        }
+      }
+    };
+    function cleanup() {
+      input.removeListener('data', onData);
+      input.setRawMode(Boolean(wasRaw));
+      input.pause();
+    }
+    input.on('data', onData);
+  });
 }
 
 async function cliAccount(action, token) {
@@ -484,14 +526,14 @@ function readDoctorInput(doctorArgs) {
 ;(async () => {
 switch (command) {
   case 'login': {
-    const token = args[1];
-    if (!token) {
-      console.error('Usage: siddhi login <CLI-token>');
-      console.error('Create a CLI token from your signed-in DevMate account, then run this command.');
+    if (args[1]) {
+      console.error('For security, do not pass tokens as command-line arguments (they may be saved in shell history).');
+      console.error('Run siddhi login and paste the token at the hidden prompt.');
       process.exitCode = 1;
       break;
     }
     try {
+      const token = await promptForToken();
       saveCliToken(token);
       const account = await cliAccount('whoami', token);
       console.log('Signed in as ' + account.user.email + ' (' + account.subscription.plan.toUpperCase() + ').');
@@ -507,7 +549,7 @@ switch (command) {
   case 'whoami': {
     const token = readCliToken();
     if (!token) {
-      console.error('Not signed in. Run: siddhi login <CLI-token>');
+      console.error('Not signed in. Run: siddhi login');
       process.exitCode = 1;
       break;
     }
