@@ -443,6 +443,14 @@ footer {
     <span id="paymentMessage" role="status" aria-live="polite"></span>
   </div>
 </div>
+<div class="panel" id="usagePanel" style="margin:10px 5% 0;padding:16px 20px;display:none">
+  <strong>Monthly usage</strong>
+  <div id="usageDescription" style="margin-top:6px">Loading usage...</div>
+  <div style="height:9px;background:#e8eaed;border-radius:8px;overflow:hidden;margin-top:10px">
+    <div id="usageProgress" style="height:100%;width:0%;background:#1a73e8;transition:width .2s"></div>
+  </div>
+  <div id="usageMeta" style="margin-top:6px;font-size:13px;color:#5f6368"></div>
+</div>
 <div class="panel" id="cliTokenPanel" style="display:none;margin:10px 5% 0;padding:16px 20px">
   <strong>CLI authentication token</strong>
   <p>Copy this token now, then run <code>siddhi login</code> in your terminal. It will be shown only once.</p>
@@ -1132,6 +1140,29 @@ $('adminBackBtn').addEventListener('click', () => {
  });
 });
 
+async function refreshUsage(loggedIn) {
+  const panel = $('usagePanel');
+  panel.style.display = loggedIn ? 'block' : 'none';
+  if (!loggedIn) return;
+  $('usageDescription').textContent = 'Loading usage...';
+  try {
+    const response = await fetch('/api/usage', { credentials: 'same-origin' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Usage check failed.');
+    const used = Number(data.used) || 0;
+    const limit = Number(data.limit) || 0;
+    const remaining = Number(data.remaining) || 0;
+    const percent = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+    $('usageDescription').textContent = used + ' of ' + limit + ' monthly diagnostics used';
+    $('usageProgress').style.width = percent + '%';
+    $('usageMeta').textContent = remaining + ' remaining · ' + (data.plan === 'pro' ? 'Pro' : 'Free') + ' plan · Resets monthly';
+  } catch (error) {
+    $('usageDescription').textContent = 'Usage summary temporarily unavailable.';
+    $('usageMeta').textContent = '';
+    $('usageProgress').style.width = '0%';
+  }
+}
+
 async function refreshAccount() {
   const response = await fetch('/api/auth/me', {
     credentials: 'same-origin'
@@ -1173,6 +1204,7 @@ async function refreshAccount() {
     $('cliTokenPanel').style.display = 'none';
   }
   $('adminMenuBtn').classList.toggle('hidden', !isAdmin);
+  await refreshUsage(loggedIn);
 }
 
 $('loginForm').addEventListener('submit', async event => {
