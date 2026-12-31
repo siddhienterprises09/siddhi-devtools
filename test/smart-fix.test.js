@@ -30,6 +30,50 @@ try {
   assert.equal(rolledBack.status, 'rolled_back');
   assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
 
+  // Partial rollback is retryable: already-restored files stay restored.
+  const retryExisting = path.join(root, 'retry-existing.txt');
+  fs.writeFileSync(retryExisting, 'Before retry\\n');
+  const retryPreview = engine.preview(root, [
+    { path: 'retry-created.txt', content: 'Created then removed\\n' },
+    { path: 'retry-existing.txt', content: 'Applied then restored\\n' }
+  ]);
+  engine.approve(retryPreview.previewId);
+  const retryApplied = engine.apply(retryPreview.previewId);
+  const originalRenameSync = fs.renameSync;
+  let failOnce = true;
+  fs.renameSync = function (from, to) {
+    if (failOnce && to === retryExisting) {
+      failOnce = false;
+      const error = new Error('Simulated restore interruption');
+      error.code = 'EIO';
+      throw error;
+    }
+    return originalRenameSync.apply(this, arguments);
+  };
+  try {
+    assert.throws(() => engine.rollback(retryApplied.transactionId), /Simulated restore interruption/);
+  } finally {
+    fs.renameSync = originalRenameSync;
+  }
+  assert.equal(fs.existsSync(path.join(root, 'retry-created.txt')), false);
+  assert.equal(fs.readFileSync(retryExisting, 'utf8'), 'Applied then restored\\n');
+  assert.equal(engine.rollback(retryApplied.transactionId).status, 'rolled_back');
+  assert.equal(fs.readFileSync(retryExisting, 'utf8'), 'Before retry\\n');
+
+  // Dangling symlinks are not treated as absent files during preview.
+  const danglingLink = path.join(root, 'dangling-link.txt');
+  try {
+    fs.symlinkSync(path.join(root, 'missing-link-target.txt'), danglingLink);
+    assert.throws(
+      () => engine.preview(root, [{ path: 'dangling-link.txt', content: 'must not follow link' }]),
+      /symbolic link|target is not a regular file/i
+    );
+  } catch (error) {
+    if (error.code !== 'EPERM' && error.code !== 'EACCES' && error.code !== 'ENOSYS') {
+      throw error;
+    }
+  }
+
   // Per-user ownership: another account cannot approve, apply or roll back.
   const ownership = createSmartFixEngine();
   const ownedPreview = ownership.preview(root, [
