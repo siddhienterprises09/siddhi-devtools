@@ -1001,7 +1001,7 @@ const server = http.createServer(async (req, res) => {
         });
         order = await response.json().catch(()=>({}));
         if (!response.ok || !order.id)
-          return send(res,502,{success:false,error:'Razorpay order creation failed.'});
+          const e=order.error||{}; console.error('Razorpay order API rejected:',JSON.stringify({status:response.status,code:e.code||null,description:String(e.description||'No description').slice(0,200),reason:e.reason||null,field:e.field||null})); return send(res,502,{success:false,error:'Razorpay order creation failed.'});
       } catch (error) {
         console.error('Razorpay order error:',error.message);
         return send(res,502,{success:false,error:'Razorpay Sandbox unavailable.'});
@@ -1564,25 +1564,30 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
         return send(res, 200, diagnoseProject(body.projectPath));
       }
 
-      if (url.pathname.startsWith('/api/smart-fix/')) {
+        let smartFixUserId = 'local';
+        if (dbPool) {
+          const smartFixUser = await auth.currentUser(dbPool, req);
+          if (!smartFixUser) return send(res, 401, { error: 'Login required for Smart Fix.' });
+          smartFixUserId = String(smartFixUser.id);
+        }
         const route = url.pathname;
 
         if (route === '/api/smart-fix/preview') {
-          return send(res, 200, smartFix.preview(body.projectPath, body.changes));
+          return send(res, 200, smartFix.preview(body.projectPath, body.changes, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/approve') {
           if (body.approved !== true) return send(res, 400, { error: 'Explicit approval is required.' });
-          return send(res, 200, smartFix.approve(body.previewId));
+          return send(res, 200, smartFix.approve(body.previewId, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/apply') {
-          return send(res, 200, smartFix.apply(body.previewId));
+          return send(res, 200, smartFix.apply(body.previewId, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/rollback') {
           if (body.approved !== true) return send(res, 400, { error: 'Explicit rollback approval is required.' });
-          return send(res, 200, smartFix.rollback(body.transactionId));
+          return send(res, 200, smartFix.rollback(body.transactionId, smartFixUserId));
         }
 
         if (route === '/api/smart-fix/read-file' || route === '/api/smart-fix/ai-generate') {
