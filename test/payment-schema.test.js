@@ -11,6 +11,8 @@ assert.notEqual(duplicateGuard, -1, 'migration must detect duplicate non-NULL re
 assert.ok(uniqueIndex > duplicateGuard, 'duplicate preflight must run before unique index creation');
 assert.match(schema.slice(duplicateGuard, uniqueIndex), /provider_receipt IS NOT NULL/);
 assert.match(schema.slice(duplicateGuard, uniqueIndex), /RAISE EXCEPTION/);
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /DO\s+\$\$\s*BEGIN[\s\S]*?END\s+\$\$;/,
+  'duplicate preflight must use valid PostgreSQL dollar-quoted DO block delimiters');
 assert.doesNotMatch(schema.slice(duplicateGuard, uniqueIndex), /\b(?:DELETE|UPDATE)\s+payments\b/i,
   'migration must never silently modify existing payment records');
 
