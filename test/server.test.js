@@ -258,7 +258,18 @@ async function runTests() {
       console.log("PASS: Invalid JSON validation");
     }
 
-    // 15. Content type validation
+    // 15. Oversized request body is rejected safely.
+    {
+      const response = await fetch(`${BASE_URL}/api/diagnose`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-DevMate-Key": ACCESS_KEY },
+        body: JSON.stringify({ log: "x".repeat(8 * 1024 * 1024) })
+      });
+      assert.equal(response.status, 413);
+      console.log("PASS: Oversized request body rejection");
+    }
+
+    // 16. Content type validation
     {
       const response = await postDiagnose(
         "some error",
