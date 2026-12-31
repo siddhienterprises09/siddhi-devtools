@@ -414,6 +414,12 @@ footer {
     <button type="submit" id="registerSubmitBtn">Create Account</button>
   </form>
 
+  <div id="resendVerificationPanel" class="hidden">
+    <label>Email address for verification</label>
+    <input id="resendVerificationEmail" type="email" maxlength="254" placeholder="Enter your email">
+    <button type="button" class="secondary" id="resendVerificationBtn">Resend verification email</button>
+  </div>
+
   <p id="accountMessage" role="status" aria-live="polite"></p>
 </section>
       <div class="welcome-legal">© Siddhi Enterprises · DevMate Developer Platform</div>
@@ -1176,7 +1182,13 @@ $('loginForm').addEventListener('submit', async event => {
     });
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Login failed.');
+    if (!response.ok) {
+      if (data.verificationRequired) {
+        $('resendVerificationPanel').classList.remove('hidden');
+        $('resendVerificationEmail').value = $('loginEmail').value;
+      }
+      throw new Error(data.error || 'Login failed.');
+    }
 
     $('loginPassword').value = '';
     await refreshAccount();
@@ -1213,7 +1225,9 @@ $('registerForm').addEventListener('submit', async event => {
     $('registerForm').reset();
     $('loginEmail').value = email;
     showAccountForm('login');
-    $('accountMessage').textContent = 'Account created. Please login.';
+    $('resendVerificationPanel').classList.toggle('hidden', !data.verificationRequired);
+    $('resendVerificationEmail').value = email;
+    $('accountMessage').textContent = data.message || 'Account created. Please login.';
   } catch (error) {
     $('accountMessage').textContent = error.message;
   } finally {
@@ -1221,6 +1235,50 @@ $('registerForm').addEventListener('submit', async event => {
     btn.textContent = 'Create Account';
   }
 });
+
+$('resendVerificationBtn').addEventListener('click', async () => {
+  const btn = $('resendVerificationBtn');
+  const email = $('resendVerificationEmail').value.trim();
+  if (!email) { $('accountMessage').textContent = 'Enter your email address.'; return; }
+  btn.disabled = true;
+  try {
+    const response = await fetch('/api/auth/resend-verification', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Resend failed.');
+    $('accountMessage').textContent = data.message || 'If verification is required, a new email has been sent.';
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function handleEmailVerification() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('verify');
+  if (!token) return;
+  showAccountForm('login');
+  $('accountMessage').textContent = 'Verifying your email...';
+  try {
+    const response = await fetch('/api/auth/verify', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Email verification failed.');
+    $('accountMessage').textContent = data.message || 'Email verified. You can now login.';
+    $('resendVerificationPanel').classList.add('hidden');
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+  } finally {
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+  }
+}
 
 $('logoutBtn').addEventListener('click', async () => {
   try {
@@ -1237,6 +1295,10 @@ $('logoutBtn').addEventListener('click', async () => {
   } catch (error) {
     $('accountMessage').textContent = error.message;
   }
+});
+
+handleEmailVerification().catch(error => {
+  $('accountMessage').textContent = error.message;
 });
 
 refreshAccount().catch(error => {

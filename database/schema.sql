@@ -67,3 +67,21 @@ BEGIN
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+-- DevMate Email Verification Migration
+ALTER TABLE users
+ADD COLUMN IF NOT EXISTS verification_required BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_verification_user
+ON email_verification_tokens(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_email_verification_expiry
+ON email_verification_tokens(expires_at);

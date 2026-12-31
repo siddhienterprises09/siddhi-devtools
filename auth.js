@@ -1,8 +1,8 @@
-
 'use strict';
 
 const crypto = require('crypto');
 const { promisify } = require('util');
+const nodemailer = require('nodemailer');
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 7;
@@ -10,10 +10,80 @@ const COOKIE_NAME = 'devmate_session';
 const MAX_LOGIN_ATTEMPTS = 10;
 const loginAttempts = new Map();
 
+function smtpConfig() {
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  const baseUrl = process.env.APP_BASE_URL;
+
+  if (!host || !user || !pass || !baseUrl ||
+      !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+    return null;
+  }
+
+  return {
+    host,
+    port,
+    user,
+    pass,
+    baseUrl: parsed.origin,
+    from: process.env.SMTP_FROM || user,
+    secure: process.env.SMTP_SECURE === 'true' || port === 465
+  };
+}
+
+function createMailer(config) {
+  return nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    auth: { user: config.user, pass: config.pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000
+  });
+}
+
+async function sendVerificationEmail(email, token) {
+  const config = smtpConfig();
+  if (!config) return false;
+
+  const transporter = createMailer(config);
+  const link = config.baseUrl + '/?verify=' + encodeURIComponent(token);
+
+  await transporter.sendMail({
+    from: config.from,
+    to: email,
+    subject: 'Verify your DevMate email address',
+    text:
+      'Welcome to DevMate.\n\n' +
+      'Verify your email using this link:\n' + link +
+      '\n\nThis link expires in 30 minutes. If you did not create this account, ignore this email.',
+    html:
+      '<p>Welcome to DevMate.</p>' +
+      '<p><a href="' + link + '">Verify your email address</a></p>' +
+      '<p>This link expires in 30 minutes. If you did not create this account, ignore this email.</p>'
+  });
+
+  return true;
+}
+
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = await scrypt(password, salt, 64);
-  return `${salt}:${hash.toString('hex')}`;
+  return salt + ':' + hash.toString('hex');
 }
 
 async function verifyPassword(password, stored) {
@@ -35,7 +105,6 @@ function parseCookies(req) {
   for (const item of header.split(';')) {
     const index = item.indexOf('=');
     if (index < 0) continue;
-
     const key = item.slice(0, index).trim();
     const value = item.slice(index + 1).trim();
     if (key) cookies[key] = value;
@@ -45,11 +114,12 @@ function parseCookies(req) {
 }
 
 function makeCookie(token, maxAge) {
-  return `${COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  return COOKIE_NAME + '=' + token +
+    '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + maxAge;
 }
 
 function clearCookie() {
-  return `${COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+  return COOKIE_NAME + '=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
 }
 
 function hashToken(token) {
@@ -60,21 +130,42 @@ function checkLoginRate(ip) {
   const now = Date.now();
 
   for (const [key, entry] of loginAttempts) {
-    if (now - entry.start > 15 * 60 * 1000) {
-      loginAttempts.delete(key);
-    }
+    if (now - entry.start > 15 * 60 * 1000) loginAttempts.delete(key);
   }
 
   let entry = loginAttempts.get(ip);
-
   if (!entry || now - entry.start > 15 * 60 * 1000) {
     entry = { start: now, count: 0 };
   }
 
   entry.count++;
   loginAttempts.set(ip, entry);
-
   return entry.count <= MAX_LOGIN_ATTEMPTS;
+}
+
+async function issueVerification(pool, userId, email) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      'DELETE FROM email_verification_tokens WHERE user_id = $1',
+      [userId]
+    );
+    await client.query(
+      'INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'30 minutes\')',
+      [userId, hashToken(token)]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  await sendVerificationEmail(email, token);
 }
 
 async function register(pool, email, password) {
@@ -85,41 +176,139 @@ async function register(pool, email, password) {
   }
 
   if (typeof password !== 'string' ||
-      password.length < 12 ||
-      password.length > 128) {
+      password.length < 12 || password.length > 128) {
     return { status: 400, error: 'Password must be 12 to 128 characters.' };
   }
 
+  const verificationRequired = Boolean(smtpConfig());
   const passwordHash = await hashPassword(password);
+  const client = await pool.connect();
+  let user;
+
+  try {
+    await client.query('BEGIN');
+
+    const result = await client.query(
+      'INSERT INTO users (email, password_hash, verification_required) VALUES ($1, $2, $3) RETURNING id, email, created_at',
+      [email, passwordHash, verificationRequired]
+    );
+
+    user = result.rows[0];
+
+    await client.query(
+      "INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, 'free', 'inactive')",
+      [user.id]
+    );
+
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') {
+      return { status: 409, error: 'An account with this email already exists.' };
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  if (verificationRequired) {
+    try {
+      await issueVerification(pool, user.id, user.email);
+      return {
+        status: 201,
+        success: true,
+        verificationRequired: true,
+        message: 'Account created. Check your email to verify your account.'
+      };
+    } catch (error) {
+      console.error('Verification email could not be sent:', error.message);
+      return {
+        status: 201,
+        success: true,
+        verificationRequired: true,
+        verificationEmailSent: false,
+        message: 'Account created, but verification email could not be sent. Please use Resend verification.'
+      };
+    }
+  }
+
+  return {
+    status: 201,
+    success: true,
+    verificationRequired: false,
+    user
+  };
+}
+
+async function verifyEmail(pool, token) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) {
+    return { status: 400, error: 'Invalid or expired verification link.' };
+  }
+
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
 
     const result = await client.query(
-      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email, created_at',
-      [email, passwordHash]
+      'SELECT id, user_id FROM email_verification_tokens WHERE token_hash = $1 AND expires_at > NOW() FOR UPDATE',
+      [hashToken(token)]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      await client.query('ROLLBACK');
+      return { status: 400, error: 'Invalid or expired verification link.' };
+    }
+
+    await client.query(
+      'UPDATE users SET email_verified = TRUE WHERE id = $1',
+      [row.user_id]
     );
 
     await client.query(
-      "INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, 'free', 'inactive')",
-      [result.rows[0].id]
+      'DELETE FROM email_verification_tokens WHERE user_id = $1',
+      [row.user_id]
     );
 
     await client.query('COMMIT');
-
-    return { status: 201, success: true, user: result.rows[0] };
+    return { status: 200, success: true, message: 'Email verified. You can now login.' };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
-
-    if (error.code === '23505') {
-      return { status: 409, error: 'An account with this email already exists.' };
-    }
-
     throw error;
   } finally {
     client.release();
   }
+}
+
+async function resendVerification(pool, email) {
+  email = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return { status: 400, error: 'Enter a valid email address.' };
+  }
+
+  const result = await pool.query(
+    'SELECT id, email, email_verified, verification_required FROM users WHERE email = $1',
+    [email]
+  );
+
+  const user = result.rows[0];
+
+  if (user && user.verification_required && !user.email_verified) {
+    try {
+      await issueVerification(pool, user.id, user.email);
+    } catch (error) {
+      console.error('Verification resend failed:', error.message);
+      return { status: 503, error: 'Email could not be sent. Please try again later.' };
+    }
+  }
+
+  return {
+    status: 200,
+    success: true,
+    message: 'If verification is required for this account, a new email has been sent.'
+  };
 }
 
 async function login(pool, req, res, email, password) {
@@ -136,17 +325,23 @@ async function login(pool, req, res, email, password) {
   }
 
   const result = await pool.query(
-    'SELECT id, email, password_hash FROM users WHERE email = $1',
+    'SELECT id, email, password_hash, email_verified, verification_required FROM users WHERE email = $1',
     [email]
   );
 
   const user = result.rows[0];
-  const valid = user
-    ? await verifyPassword(password, user.password_hash)
-    : false;
+  const valid = user ? await verifyPassword(password, user.password_hash) : false;
 
   if (!valid) {
     return { status: 401, error: 'Invalid email or password.' };
+  }
+
+  if (user.verification_required && !user.email_verified) {
+    return {
+      status: 403,
+      error: 'Please verify your email before logging in.',
+      verificationRequired: true
+    };
   }
 
   const token = crypto.randomBytes(32).toString('hex');
@@ -168,14 +363,10 @@ async function login(pool, req, res, email, password) {
 
 async function currentUser(pool, req) {
   const token = parseCookies(req)[COOKIE_NAME];
-
   if (!token || !/^[a-f0-9]{64}$/i.test(token)) return null;
 
   const result = await pool.query(
-    `SELECT u.id, u.email, u.role
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
+    'SELECT u.id, u.email, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > NOW()',
     [hashToken(token)]
   );
 
@@ -200,5 +391,7 @@ module.exports = {
   register,
   login,
   currentUser,
-  logout
+  logout,
+  verifyEmail,
+  resendVerification
 };
