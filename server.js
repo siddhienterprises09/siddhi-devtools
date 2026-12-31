@@ -14,6 +14,7 @@ const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
 const { hasActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
+const { createPaymentOrder, recoverPaymentOrder } = require('./payments/order-service');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -984,49 +985,45 @@ const server = http.createServer(async (req, res) => {
       Buffer.from(keyId + ':' + keySecret).toString('base64');
 
     if (url.pathname === '/api/payments/create-order') {
-      const amount = 49900;
-      const receipt = ('dm_' + paymentUser.id + '_' + Date.now()).slice(0,40);
-      let order;
-
       try {
-        const response = await fetch('https://api.razorpay.com/v1/orders',{
-          method:'POST',
-          headers:{Authorization:authorization,'Content-Type':'application/json'},
-          body:JSON.stringify({
-            amount,currency:'INR',receipt,
-            notes:{product:'DevMate Pro',user_id:String(paymentUser.id),term_days:'30'}
-          }),
-          signal:AbortSignal.timeout(20000)
+        const result = await createPaymentOrder({
+          pool: dbPool,
+          userId: paymentUser.id,
+          keyId,
+          keySecret
         });
-        order = await response.json().catch(()=>({}));
-        if (!response.ok || !order.id) {
-          const e = order.error || {};
-          console.error('Razorpay order API rejected:', JSON.stringify({
-            status: response.status,
-            code: e.code || null,
-            description: String(e.description || 'No description').slice(0, 200),
-            reason: e.reason || null,
-            field: e.field || null
-          }));
-          return send(res, 502, { success: false, error: 'Razorpay order creation failed.' });
-        }
+        return send(res, result.status, result.body);
       } catch (error) {
-        console.error('Razorpay order error:',error.message);
-        return send(res,502,{success:false,error:'Razorpay Sandbox unavailable.'});
+        console.error('Payment order record could not be prepared:', error.message);
+        return send(res, 503, {
+          success: false,
+          code: 'PAYMENT_DATABASE_UNAVAILABLE',
+          error: 'Payment service could not prepare a recoverable order. No provider order was requested.'
+        });
       }
+    }
 
-      await dbPool.query(
-        `INSERT INTO payments
-        (user_id,provider,provider_order_id,amount_paise,currency,status)
-        VALUES ($1,'razorpay',$2,$3,'INR','pending')`,
-        [paymentUser.id,order.id,amount]
-      );
-
-      return send(res,200,{
-        success:true,keyId,orderId:order.id,amount,
-        currency:'INR',name:'Siddhi Enterprises',
-        description:'DevMate Pro - 30 days'
-      });
+    if (url.pathname === '/api/payments/recover-order') {
+      if (typeof body.receipt !== 'string') {
+        return send(res, 400, { success: false, error: 'A payment recovery receipt is required.' });
+      }
+      try {
+        const result = await recoverPaymentOrder({
+          pool: dbPool,
+          userId: paymentUser.id,
+          receipt: body.receipt,
+          keyId,
+          keySecret
+        });
+        return send(res, result.status, result.body);
+      } catch (error) {
+        console.error('Payment order recovery failed:', error.message);
+        return send(res, 503, {
+          success: false,
+          code: 'PAYMENT_RECOVERY_DATABASE_UNAVAILABLE',
+          error: 'Payment recovery is temporarily unavailable. Retry later.'
+        });
+      }
     }
 
     if (url.pathname === '/api/payments/verify') {
