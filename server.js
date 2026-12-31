@@ -1202,6 +1202,37 @@ const server = http.createServer(async (req, res) => {
     return send(res,404,{success:false,error:'Payment route not found.'});
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/usage') {
+    if (!dbPool) return send(res, 503, { success: false, error: 'Usage service unavailable.' });
+    try {
+      const user = await authenticatedUser(dbPool, req);
+      if (!user) return send(res, 401, { success: false, error: 'Sign in to view usage.' });
+      const entitlement = await activeSubscription(dbPool, user.id);
+      const limit = entitlement.isPro ? 1000 : 50;
+      const usage = await dbPool.query(
+        `SELECT usage_count
+         FROM usage_counters
+         WHERE user_id = $1 AND feature = 'diagnostics'
+           AND period_start = date_trunc('month', NOW())::date
+         LIMIT 1`,
+        [user.id]
+      );
+      const used = usage.rows[0] ? Number(usage.rows[0].usage_count) : 0;
+      return send(res, 200, {
+        success: true,
+        feature: 'diagnostics',
+        plan: entitlement.isPro ? 'pro' : 'free',
+        used,
+        limit,
+        remaining: Math.max(0, limit - used),
+        periodStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10)
+      });
+    } catch (error) {
+      console.error('Usage summary request failed:', error.message);
+      return send(res, 500, { success: false, error: 'Could not load usage summary.' });
+    }
+  }
+
   if (url.pathname.startsWith('/api/cli/')) {
     if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
 
