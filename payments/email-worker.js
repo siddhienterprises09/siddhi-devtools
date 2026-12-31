@@ -128,28 +128,33 @@ function startEmailWorker(pool, config, logger = console) {
     logger.log('Payment email worker disabled: RESEND_API_KEY and EMAIL_FROM are required.');
     return () => {};
   }
-  let running = false;
   let stopped = false;
-  const tick = async () => {
-    if (running || stopped) return;
-    running = true;
-    try {
-      // Bound each poll to one message so payment processing stays responsive.
-      const result = await processNextEmail(pool, config);
-      if (result.sent) logger.log('Payment activation email delivered.');
-      if (result.failedPermanently) logger.error('Payment activation email permanently failed after retries.');
-    } catch (error) {
-      logger.error('Payment email worker poll failed:', error.message);
-    } finally {
-      running = false;
-    }
+  let activeTick = null;
+  const tick = () => {
+    if (activeTick || stopped) return activeTick;
+    activeTick = (async () => {
+      try {
+        // Bound each poll to one message so payment processing stays responsive.
+        const result = await processNextEmail(pool, config);
+        if (result.sent) logger.log('Payment activation email delivered.');
+        if (result.failedPermanently) logger.error('Payment activation email permanently failed after retries.');
+      } catch (error) {
+        logger.error('Payment email worker poll failed:', error.message);
+      } finally {
+        activeTick = null;
+      }
+    })();
+    return activeTick;
   };
   const timer = setInterval(tick, 15000);
   timer.unref?.();
   tick();
-  return () => {
+  return async () => {
     stopped = true;
     clearInterval(timer);
+    // Do not let server shutdown close the database pool while a delivery is
+    // still updating its outbox row.
+    if (activeTick) await activeTick;
   };
 }
 
