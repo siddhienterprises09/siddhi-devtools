@@ -200,6 +200,39 @@ function rateLimit(req, res) {
   return true;
 }
 
+
+async function enforceMonthlyUsage(pool, userId, feature, limit) {
+  const result = await pool.query(
+    `INSERT INTO usage_counters (user_id, feature, period_start, usage_count, updated_at)
+     VALUES ($1, $2, date_trunc('month', NOW())::date, 1, NOW())
+     ON CONFLICT (user_id, feature, period_start)
+     DO UPDATE SET usage_count = usage_counters.usage_count + 1, updated_at = NOW()
+     WHERE usage_counters.usage_count < $3
+     RETURNING usage_count`,
+    [userId, feature, limit]
+  );
+  return result.rows[0]
+    ? { allowed: true, used: Number(result.rows[0].usage_count), limit }
+    : { allowed: false, used: limit, limit };
+}
+
+async function activeSubscription(pool, userId) {
+  const result = await pool.query(
+    `SELECT plan, status, starts_at, expires_at
+     FROM subscriptions WHERE user_id = $1
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [userId]
+  );
+  const row = result.rows[0] || null;
+  const now = Date.now();
+  const startsAt = row && row.starts_at ? new Date(row.starts_at).getTime() : 0;
+  const expiresAt = row && row.expires_at ? new Date(row.expires_at).getTime() : Infinity;
+  const isPro = Boolean(row && row.plan === 'pro' && row.status === 'active' &&
+    Number.isFinite(startsAt) && startsAt <= now &&
+    (expiresAt === Infinity || (Number.isFinite(expiresAt) && expiresAt > now)));
+  return { isPro, plan: isPro ? 'pro' : 'free' };
+}
+
 function isLoopbackRequest(req) {
   const address = String(req.socket.remoteAddress || '').toLowerCase();
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
@@ -1586,6 +1619,29 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
         });
       }
 
+
+
+      // Monthly quota for authenticated hosted diagnostic accounts.
+      // Anonymous/local usage keeps the existing free diagnostic behavior.
+      if (dbPool && (url.pathname === '/api/diagnose' || url.pathname === '/api/scan')) {
+        const quotaUser = await auth.currentUser(dbPool, req);
+        if (quotaUser) {
+          const entitlement = await activeSubscription(dbPool, quotaUser.id);
+          const monthlyLimit = entitlement.isPro ? 1000 : 50;
+          const quota = await enforceMonthlyUsage(dbPool, quotaUser.id, 'diagnostics', monthlyLimit);
+          if (!quota.allowed) {
+            return send(res, 429, {
+              success: false,
+              code: 'USAGE_LIMIT_REACHED',
+              plan: entitlement.plan,
+              feature: 'diagnostics',
+              used: quota.used,
+              limit: quota.limit,
+              message: 'Monthly diagnostic limit reached. Upgrade to Pro for a higher limit.'
+            });
+          }
+        }
+      }
 
       if (url.pathname === '/api/local-ai-test') {
         const model = process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b';
