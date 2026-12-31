@@ -54,7 +54,25 @@ function makePool({ attempts = 0, exhausted = false } = {}) {
     assert.equal(request.url, 'https://api.resend.com/emails');
     assert.equal(request.options.headers.Authorization, 'Bearer test-key');
     assert.equal(request.options.headers['Idempotency-Key'], 'devmate-payment-email-3');
+    const sentPayload = JSON.parse(request.options.body);
+    assert.deepEqual(sentPayload.to, ['buyer@example.test']);
+    assert.equal(sentPayload.from, 'DevMate <test@example.test>');
+    assert.equal(sentPayload.subject, 'Your DevMate Pro subscription is active');
     assert.ok(pool.calls.some(x => x.q.includes("status='sent'")));
+
+    // A network-level Resend failure must leave the outbox item retryable.
+    {
+      const networkPool = makePool();
+      global.fetch = async () => { throw new Error('simulated network interruption'); };
+      const networkResult = await processNextEmail(networkPool, {
+        apiKey: 'test-key', from: 'DevMate <test@example.test>'
+      });
+      assert.equal(networkResult.sent, false);
+      assert.equal(networkResult.failedPermanently, false);
+      const networkUpdate = networkPool.calls.find(x => x.q.includes('SET status=$2'));
+      assert.equal(networkUpdate.params[1], 'pending');
+      assert.match(networkUpdate.params[2], /simulated network interruption/);
+    }
 
     global.fetch = async () => ({
       ok: false,
