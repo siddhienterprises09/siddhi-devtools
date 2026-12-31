@@ -1907,6 +1907,9 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
 
 async function initializeDatabase() {
   if (!dbPool) {
+    if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
+      throw new Error('DATABASE_URL is required in production; refusing to start without PostgreSQL.');
+    }
     console.log('PostgreSQL DATABASE_URL is not configured; starting without database.');
     return;
   }
