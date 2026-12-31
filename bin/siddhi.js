@@ -98,6 +98,11 @@ function saveCliToken(token) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.writeFileSync(credentialPath(), JSON.stringify({ token }) + '\\n', { mode: 0o600 });
   if (process.platform !== 'win32') fs.chmodSync(credentialPath(), 0o600);
+  else {
+    const identity = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
+    const icacls = spawnSync('icacls', [credentialPath(), '/inheritance:r', '/grant:r', `${identity}:(F)`], { encoding: 'utf8', windowsHide: true });
+    if (icacls.status !== 0) throw new Error('Could not restrict CLI credential file permissions. Use SIDDHI_API_TOKEN instead.');
+  }
 }
 
 async function cliAccount(action, token) {
