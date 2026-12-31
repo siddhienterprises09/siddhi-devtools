@@ -541,6 +541,15 @@ footer {
    <p>Read-only inspection of your local project. No commands are executed and no files are changed.</p>
    <label for="localProjectPath">Project Folder Path</label>
    <input id="localProjectPath" placeholder="C:/Users/PC/my-project">
+   <div class="card" style="margin-top:10px">
+    <h3>Connect This Computer's Local Agent</h3>
+    <p>Start the Local Agent with start-devmate.cmd. Then run <code>type .devmate-access-key</code> in the DevMate folder and paste the key below. The key is kept only in this page session.</p>
+    <label for="localAgentToken">Local Agent access key</label>
+    <input id="localAgentToken" type="password" autocomplete="off" placeholder="Paste .devmate-access-key">
+    <button type="button" class="tab" onclick="connectLocalAgent()">Connect Local Agent</button>
+    <span id="localAgentStatus" role="status">Not connected</span>
+    <p><small>AI code generation stays disabled until the Local Agent enforces the same Pro subscription check as the hosted service.</small></p>
+   </div>
    <button type="button" class="tab" id="browseProjectFolderBtn" onclick="browseLocalProjectFolder()">Browse Project Folder</button>
    <button id="localDiagnoseBtn" onclick="diagnoseLocalProject()">Diagnose Local Project</button>
    <div id="localDiagnosisResult" class="result"></div>
@@ -797,14 +806,7 @@ async function browseLocalProjectFolder() { const btn = $('browseProjectFolderBt
  output.innerHTML = '<p>Inspecting local project files...</p>';
 
  try {
-  const response = await fetch('/api/local-diagnose', {
-   method:'POST',
-   headers:devMateHeaders({'Content-Type':'application/json'}, '/api/local-diagnose'),
-   body:JSON.stringify({projectPath})
-  });
-  clearDevMateKeyOnUnauthorized(response);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Diagnosis failed: ' + response.status);
+  const data = await localAgentRequest('/api/diagnose', {projectPath});
 
   const findings = data.findings || [];
   const recommendations = data.recommendations || [];
@@ -891,26 +893,34 @@ function setSmartFixButtons() {
  $('smartFixRollbackBtn').disabled = !smartFixTransactionId;
 }
 
-function smartFixAuth() {
- return {headers:devMateHeaders({'Content-Type':'application/json'}, '/api/smart-fix/preview')};
-}
-async function smartFixRequest(path, payload) {
- const cfg = smartFixAuth();
- const response = await fetch(path, {
-  method:'POST', headers:cfg.headers, body:JSON.stringify(payload)
+async function localAgentRequest(path, payload) {
+ const token = $('localAgentToken')?.value.trim() || '';
+ if (!token) throw new Error('Connect the Local Agent first. Paste the key from .devmate-access-key.');
+ const response = await fetch('http://127.0.0.1:4177' + path, {
+  method: payload === undefined ? 'GET' : 'POST',
+  headers: {'Authorization':'Bearer ' + token, ...(payload === undefined ? {} : {'Content-Type':'application/json'})},
+  ...(payload === undefined ? {} : {body:JSON.stringify(payload)})
  });
  const data = await response.json().catch(() => ({}));
- if (!response.ok) {
-  if (data.code === 'PRO_REQUIRED' || response.status === 403) {
-   throw new Error('PRO_REQUIRED: AI code generation is a DevMate Pro feature. Upgrade your plan to unlock it. Your existing Free features are still available.');
-  }
-  if (data.code === 'LOGIN_REQUIRED' || response.status === 401) {
-   throw new Error('Please log in to use AI code generation.');
-  }
-  throw new Error(data.error || data.message || ('Request failed: ' + response.status));
- }
- if (data.error) throw new Error(data.error);
+ if (!response.ok) throw new Error(data.error || ('Local Agent request failed: ' + response.status));
  return data;
+}
+async function connectLocalAgent() {
+ const status = $('localAgentStatus');
+ status.textContent = 'Connecting...';
+ try {
+  const data = await localAgentRequest('/api/health');
+  if (data.status !== 'online') throw new Error('Unexpected Local Agent response.');
+  status.textContent = 'Connected · ' + (data.version || 'version unknown');
+ } catch (error) {
+  status.textContent = 'Not connected · ' + error.message;
+ }
+}
+async function smartFixRequest(path, payload) {
+ if (path === '/api/smart-fix/ai-generate') {
+  throw new Error('AI generation is temporarily disabled in Local Agent mode. Its Pro subscription check must be enforced locally before this route can be connected.');
+ }
+ return localAgentRequest(path, payload);
 }
 
 function showSmartFixResult(title, data, good=true) {
