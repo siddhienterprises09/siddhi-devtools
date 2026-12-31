@@ -1167,6 +1167,11 @@ async function refreshAccount() {
   $('registerForm').classList.add('hidden');
 
   $('buyProBtn').classList.toggle('hidden', !loggedIn || isPro);
+  $('createCliTokenBtn').classList.toggle('hidden', !loggedIn);
+  if (!loggedIn) {
+    $('cliTokenValue').value = '';
+    $('cliTokenPanel').style.display = 'none';
+  }
   $('adminMenuBtn').classList.toggle('hidden', !isAdmin);
 }
 
