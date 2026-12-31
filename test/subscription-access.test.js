@@ -9,6 +9,7 @@ assert.equal(hasActiveProSubscription({ ...active, expires_at:'invalid' }, now),
 assert.equal(hasActiveProSubscription({ ...active, expires_at:'2026-12-31T11:59:59Z' }, now), false);
 assert.equal(hasActiveProSubscription({ ...active, starts_at:'2027-01-01T00:00:00Z' }, now), false);
 assert.equal(hasActiveProSubscription({ ...active, status:'cancelled' }, now), false);
+assert.equal(hasActiveProSubscription({ ...active, status:'suspended' }, now), false);
 assert.equal(hasActiveProSubscription({ ...active, plan:'free' }, now), false);
 assert.equal(hasActiveProSubscription(null, now), false);
 console.log('PASS: Pro access requires a valid, finite subscription expiry');
