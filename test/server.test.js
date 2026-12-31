@@ -1,6 +1,5 @@
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const AdmZip = require("adm-zip");
 
@@ -8,7 +7,7 @@ const PORT = 3217;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 let server;
-let ACCESS_KEY;
+const ACCESS_KEY = "b".repeat(64);
 
 async function waitForServer() {
   for (let i = 0; i < 40; i++) {
@@ -87,17 +86,12 @@ async function runTests() {
   await assertDatabaseStartupFailureStopsServer();
 
   server = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1" },
+    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", DEVMATE_ACCESS_KEY: ACCESS_KEY },
     stdio: "ignore"
   });
 
   try {
     await waitForServer();
-    ACCESS_KEY = fs.readFileSync('.devmate-access-key', 'utf8').trim();
-    if (!/^[a-f0-9]{64}$/i.test(ACCESS_KEY)) {
-      throw new Error('Invalid DevMate access key for tests');
-    }
-
     // 1. Health endpoint
     {
       const response = await fetch(`${BASE_URL}/api/health`);
