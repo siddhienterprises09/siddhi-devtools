@@ -68,3 +68,38 @@ BEGIN
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+-- DevMate Pro payment compatibility migration.
+-- Safe for existing installations: adds a nullable column; existing payment rows
+-- remain unchanged and receive NULL. PostgreSQL UNIQUE permits multiple NULLs.
+ALTER TABLE payments
+    ADD COLUMN IF NOT EXISTS provider_receipt TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique
+    ON payments(provider_receipt);
+
+-- Razorpay webhook event idempotency ledger.
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+    event_id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Durable email outbox: payment activation and email delivery are decoupled.
+CREATE TABLE IF NOT EXISTS payment_email_outbox (
+    id BIGSERIAL PRIMARY KEY,
+    payment_id BIGINT NOT NULL REFERENCES payments(id),
+    user_id BIGINT NOT NULL REFERENCES users(id),
+    email TEXT NOT NULL,
+    template TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'sent', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    sent_at TIMESTAMPTZ,
+    UNIQUE (payment_id, template)
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_email_outbox_pending
+    ON payment_email_outbox(status, created_at);
