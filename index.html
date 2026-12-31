@@ -439,8 +439,20 @@ footer {
   <div id="planBadge" style="font-weight:700;padding:8px 14px;border-radius:8px;background:#e8f0fe;color:#174ea6">Checking...</div>
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     <button type="button" id="buyProBtn">Buy Pro - ₹499 / 30 days</button>
+    <button type="button" class="secondary" id="createCliTokenBtn">Generate CLI Token</button>
     <span id="paymentMessage" role="status" aria-live="polite"></span>
   </div>
+</div>
+<div class="panel" id="cliTokenPanel" style="display:none;margin:10px 5% 0;padding:16px 20px">
+  <strong>CLI authentication token</strong>
+  <p>Copy this token now, then run <code>siddhi login</code> in your terminal. It will be shown only once.</p>
+  <input id="cliTokenValue" type="password" readonly autocomplete="off" style="width:100%;max-width:680px;padding:10px;font-family:monospace">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <button type="button" class="secondary" id="toggleCliTokenBtn">Show token</button>
+    <button type="button" class="secondary" id="copyCliTokenBtn">Copy token</button>
+    <button type="button" class="secondary" id="closeCliTokenBtn">Close</button>
+  </div>
+  <p id="cliTokenMessage" role="status" aria-live="polite"></p>
 </div>
 
 <nav>
@@ -1256,6 +1268,52 @@ function setupPasswordToggle(inputId, buttonId) {
 
 setupPasswordToggle('loginPassword', 'toggleLoginPassword');
 setupPasswordToggle('registerPassword', 'toggleRegisterPassword');
+
+
+$('createCliTokenBtn').addEventListener('click', async () => {
+  const button = $('createCliTokenBtn');
+  const message = $('cliTokenMessage');
+  button.disabled = true;
+  message.textContent = 'Creating a secure CLI token...';
+  try {
+    const response = await fetch('/api/cli/token', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: 'Siddhi CLI' })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success || !data.token) throw new Error(data.error || 'Could not create CLI token.');
+    $('cliTokenValue').value = data.token;
+    $('cliTokenValue').type = 'password';
+    $('toggleCliTokenBtn').textContent = 'Show token';
+    $('cliTokenPanel').style.display = 'block';
+    message.textContent = 'Token created. Expires: ' + new Date(data.expiresAt).toLocaleString() + '. Copy it now; it cannot be displayed again.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+$('toggleCliTokenBtn').addEventListener('click', () => {
+  const input = $('cliTokenValue');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  $('toggleCliTokenBtn').textContent = show ? 'Hide token' : 'Show token';
+});
+$('copyCliTokenBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('cliTokenValue').value);
+    $('cliTokenMessage').textContent = 'Token copied. Store it securely; do not share it.';
+  } catch {
+    $('cliTokenMessage').textContent = 'Browser copy was blocked. Select and copy the token manually.';
+  }
+});
+$('closeCliTokenBtn').addEventListener('click', () => {
+  $('cliTokenValue').value = '';
+  $('cliTokenPanel').style.display = 'none';
+  $('cliTokenMessage').textContent = '';
+});
 
 $('buyProBtn').addEventListener('click', async () => {
   const button = $('buyProBtn');
