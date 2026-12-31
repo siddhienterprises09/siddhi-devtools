@@ -16,4 +16,13 @@ assert.match(schema.slice(duplicateGuard, uniqueIndex), /DO\s+\$\$\s*BEGIN[\s\S]
 assert.doesNotMatch(schema.slice(duplicateGuard, uniqueIndex), /\b(?:DELETE|UPDATE)\s+payments\b/i,
   'migration must never silently modify existing payment records');
 
-console.log('PASS: payment receipt migration refuses duplicate non-NULL values without modifying payment records.');
+assert.match(schema, /ADD COLUMN IF NOT EXISTS payment_id BIGINT REFERENCES payments\(id\)/,
+  'subscriptions must link Pro entitlements to their originating payment');
+assert.match(schema, /CREATE TABLE IF NOT EXISTS payment_disputes/,
+  'dispute lifecycle must be durably recorded');
+assert.match(schema, /CREATE TABLE IF NOT EXISTS payment_refunds/,
+  'refund identifiers and amounts must be durably recorded');
+assert.match(schema, /'suspended'/,
+  'subscription schema must support dispute suspension');
+
+console.log('PASS: payment receipt and refund/dispute schema guards are present.');
