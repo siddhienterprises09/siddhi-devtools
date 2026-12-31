@@ -26,6 +26,9 @@ function makePool({ duplicate = false } = {}) {
       if (q.includes('INSERT INTO payment_webhook_events')) {
         return { rowCount: duplicate ? 0 : 1, rows: duplicate ? [] : [{ event_id: 'evt_1' }] };
       }
+      if (q.startsWith('SELECT p.id,p.user_id FROM payments p')) {
+        return { rowCount: 1, rows: [{ id: '7', user_id: '9' }] };
+      }
       if (q.includes('FROM payments p JOIN users u')) {
         return { rowCount: 1, rows: [{
           id: '7', user_id: '9', amount_paise: 49900, currency: 'INR',
