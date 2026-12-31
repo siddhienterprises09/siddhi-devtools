@@ -113,6 +113,52 @@ function reply(status, body) {
   assert.equal(recovered.body.orderId, 'order_recovered4');
   assert.equal(recoverySql.length, 2);
 
+  // Two callers may recover the same receipt at once. The conditional
+  // association update must allow one winner and let the other observe it.
+  const concurrentReceipt = 'dm_' + 'b'.repeat(32);
+  let associatedOrderId = null;
+  let updateCount = 0;
+  const concurrentPool = { async query(sql) {
+    const q = String(sql).replace(/\\s+/g, ' ').trim();
+    if (q.startsWith('SELECT id,provider_order_id')) {
+      return { rows: [{
+        id: '5', provider_order_id: associatedOrderId,
+        provider_receipt: concurrentReceipt, amount_paise: 49900,
+        currency: 'INR', status: 'pending'
+      }] };
+    }
+    if (q.startsWith('UPDATE payments SET provider_order_id')) {
+      updateCount += 1;
+      if (associatedOrderId === null) {
+        associatedOrderId = 'order_concurrent5';
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    }
+    if (q.startsWith('SELECT provider_order_id FROM payments')) {
+      return { rows: [{ provider_order_id: associatedOrderId }] };
+    }
+    throw new Error('Unexpected concurrent recovery SQL: ' + q);
+  } };
+  const recoverArgs = {
+    pool: concurrentPool, userId: '9', receipt: concurrentReceipt,
+    keyId: 'key', keySecret: 'secret',
+    fetchImpl: async () => reply(200, { items: [{
+      id: 'order_concurrent5', receipt: concurrentReceipt, amount: 49900,
+      currency: 'INR', notes: { user_id: '9' }
+    }] })
+  };
+  const concurrentResults = await Promise.all([
+    recoverPaymentOrder(recoverArgs),
+    recoverPaymentOrder(recoverArgs)
+  ]);
+  assert.equal(concurrentResults[0].status, 200);
+  assert.equal(concurrentResults[1].status, 200);
+  assert.equal(concurrentResults[0].body.orderId, 'order_concurrent5');
+  assert.equal(concurrentResults[1].body.orderId, 'order_concurrent5');
+  assert.equal(associatedOrderId, 'order_concurrent5');
+  assert.ok(updateCount >= 1);
+
   console.log('Payment order creation and recovery tests passed.');
 })().catch(error => {
   console.error(error);
