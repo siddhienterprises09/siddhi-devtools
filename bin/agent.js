@@ -937,7 +937,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'Project path is not a directory.' }, origin);
       }
 
-      const relativePath = body.path.replace(/\\\\/g, '/');
+      const relativePath = body.path.replace(/\\/g, '/');
       const segments = relativePath.split('/');
       if (segments.some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
         return send(res, 400, { error: 'Unsafe file path.' }, origin);
