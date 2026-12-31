@@ -260,5 +260,8 @@ module.exports = {
   register,
   login,
   currentUser,
-  logout
+  logout,
+  createCliToken,
+  currentCliUser,
+  revokeCliToken
 };
