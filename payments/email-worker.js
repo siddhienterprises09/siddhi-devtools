@@ -28,8 +28,8 @@ async function claimEmail(pool) {
          AND next_attempt_at <= NOW()
          AND (locked_until IS NULL OR locked_until < NOW())
        ORDER BY created_at,id
-       FOR UPDATE SKIP LOCKED
-       LIMIT 1`
+       LIMIT 1
+       FOR UPDATE SKIP LOCKED`
     );
     const row = selected.rows[0];
     if (!row) {
