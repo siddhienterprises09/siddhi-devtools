@@ -21,15 +21,26 @@ async function claimEmail(pool) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // If a process crashed during its final leased attempt, do not send a
+    // sixth time after the lease expires. Move that abandoned row to review.
+    await client.query(
+      `UPDATE payment_email_outbox
+       SET status='failed',locked_until=NULL,
+           last_error=COALESCE(last_error,'Delivery worker stopped during the final attempt.')
+       WHERE status='pending' AND attempts >= $1
+         AND (locked_until IS NULL OR locked_until < NOW())`,
+      [MAX_ATTEMPTS]
+    );
     const selected = await client.query(
       `SELECT id,payment_id,user_id,email,template,attempts
        FROM payment_email_outbox
-       WHERE status='pending'
+       WHERE status='pending' AND attempts < $1
          AND next_attempt_at <= NOW()
          AND (locked_until IS NULL OR locked_until < NOW())
        ORDER BY created_at,id
        LIMIT 1
-       FOR UPDATE SKIP LOCKED`
+       FOR UPDATE SKIP LOCKED`,
+      [MAX_ATTEMPTS]
     );
     const row = selected.rows[0];
     if (!row) {
