@@ -77,9 +77,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Run customer Windows installer
+      - name: Run customer Windows installer from an external working directory
         shell: cmd
-        run: echo.|install-windows.cmd
+        run: cd /d "%RUNNER_TEMP%" && echo.|"%GITHUB_WORKSPACE%\\install-windows.cmd"
       - name: Run test suite on Windows
         run: npm test
       - name: Verify loopback-only server binding
@@ -87,7 +87,7 @@ jobs:
         run: |
           $env:HOST = "127.0.0.1"
           $env:PORT = "3218"
-          $server = Start-Process -FilePath "node" -ArgumentList "server.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\devmate-ci-out.log" -RedirectStandardError "$env:TEMP\devmate-ci-err.log"
+          $server = Start-Process -FilePath "node" -ArgumentList "server.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\\devmate-ci-out.log" -RedirectStandardError "$env:TEMP\\devmate-ci-err.log"
           try {
             $ready = $false
             for ($i = 0; $i -lt 40; $i++) {
