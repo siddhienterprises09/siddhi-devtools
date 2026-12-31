@@ -359,31 +359,35 @@ async function runTests() {
       console.log("PASS: Project Creator validation and origin protection");
     }
 
-    // Graceful SIGTERM must close the HTTP server and exit cleanly.
-    {
-      const child = server;
-      const closed = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          child.kill();
-          reject(new Error("Server did not shut down after SIGTERM"));
-        }, 5000);
-        child.once("error", error => {
-          clearTimeout(timer);
-          reject(error);
+    // POSIX SIGTERM handling is verified in Linux CI. Windows child-process
+    // signal semantics differ, so keep this integration check off Windows.
+    if (process.platform !== "win32") {
+        const child = server;
+        const closed = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            child.kill();
+            reject(new Error("Server did not shut down after SIGTERM"));
+          }, 5000);
+          child.once("error", error => {
+            clearTimeout(timer);
+            reject(error);
+          });
+          child.once("close", code => {
+            clearTimeout(timer);
+            resolve(code);
+          });
         });
-        child.once("close", code => {
-          clearTimeout(timer);
-          resolve(code);
-        });
-      });
-      child.kill("SIGTERM");
-      const exitCode = await closed;
-      server = null;
-      assert.equal(exitCode, 0, "Server should exit cleanly after SIGTERM");
-      console.log("PASS: Graceful SIGTERM shutdown");
+        child.kill("SIGTERM");
+        const exitCode = await closed;
+        server = null;
+        assert.equal(exitCode, 0, "Server should exit cleanly after SIGTERM");
+        console.log("PASS: Graceful SIGTERM shutdown");
+  
+    } else {
+      console.log("SKIP: POSIX SIGTERM shutdown test on Windows");
     }
 
-    console.log("\nAll DevMate v1.2 backend tests passed.");
+
   } finally {
     if (server) server.kill();
   }
