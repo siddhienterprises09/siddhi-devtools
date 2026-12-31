@@ -233,7 +233,14 @@ async function enforceMonthlyUsage(pool, userId, feature, limit) {
 }
 
 async function enforceDiagnosticQuota(req, res) {
-  if (!dbPool) return true;
+  if (!dbPool) {
+    send(res, 503, {
+      success: false,
+      code: 'USAGE_SERVICE_UNAVAILABLE',
+      message: 'Diagnostic usage enforcement is unavailable. Please try again later.'
+    });
+    return false;
+  }
   const user = await authenticatedUser(dbPool, req);
   if (!user) {
     send(res, 401, {
