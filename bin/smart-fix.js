@@ -401,11 +401,32 @@ function createSmartFixEngine(options = {}) {
         }
       }
 
-      throw new Error(
+      if (restorationErrors > 0) {
+        // Preserve the original snapshots so the existing guarded rollback
+        // path can retry recovery instead of losing the only recovery data.
+        applied.set(transactionId, {
+          root: item.root,
+          userId: item.userId,
+          backups,
+          createdAt: Date.now()
+        });
+      }
+
+      const failure = new Error(
         'Apply failed; automatic restoration attempted. ' +
         'Restoration errors: ' + restorationErrors + '. ' +
+        (restorationErrors > 0
+          ? 'Retry recovery with transaction ' + transactionId + '. '
+          : '') +
         error.message
       );
+
+      if (restorationErrors > 0) {
+        failure.transactionId = transactionId;
+        failure.recoveryAvailable = true;
+      }
+
+      throw failure;
     }
   }
 
