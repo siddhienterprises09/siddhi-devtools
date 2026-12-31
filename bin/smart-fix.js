@@ -176,7 +176,7 @@ function createSmartFixEngine(options = {}) {
     return current;
   }
 
-  function preview(root, changes) {
+  function preview(root, changes, userId = 'local') {
     validateChanges(changes);
 
     const project = checkRoot(root);
@@ -216,6 +216,7 @@ function createSmartFixEngine(options = {}) {
 
     previews.set(id, {
       root: project,
+      userId,
       files,
       createdAt: Date.now(),
       approved: false
@@ -235,10 +236,10 @@ function createSmartFixEngine(options = {}) {
     };
   }
 
-  function approve(previewId) {
+  function approve(previewId, userId = 'local') {
     const item = previews.get(previewId);
 
-    if (!item) {
+    if (!item || item.userId !== userId) {
       throw new Error('Preview not found or expired');
     }
 
@@ -278,10 +279,10 @@ function createSmartFixEngine(options = {}) {
     }
   }
 
-  function apply(previewId) {
+  function apply(previewId, userId = 'local') {
     const item = previews.get(previewId);
 
-    if (!item) {
+    if (!item || item.userId !== userId) {
       throw new Error('Preview not found');
     }
 
@@ -358,6 +359,7 @@ function createSmartFixEngine(options = {}) {
 
       applied.set(transactionId, {
         root: item.root,
+        userId: item.userId,
         backups,
         createdAt: Date.now()
       });
@@ -397,10 +399,10 @@ function createSmartFixEngine(options = {}) {
     }
   }
 
-  function rollback(transactionId) {
+  function rollback(transactionId, userId = 'local') {
     const transaction = applied.get(transactionId);
 
-    if (!transaction) {
+    if (!transaction || transaction.userId !== userId) {
       throw new Error('Rollback transaction not found');
     }
 
