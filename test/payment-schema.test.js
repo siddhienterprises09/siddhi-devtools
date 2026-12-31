@@ -1,0 +1,17 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
+const duplicateGuard = schema.indexOf('HAVING COUNT(*) > 1');
+const uniqueIndex = schema.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique');
+assert.notEqual(duplicateGuard, -1, 'migration must detect duplicate non-NULL receipts');
+assert.ok(uniqueIndex > duplicateGuard, 'duplicate preflight must run before unique index creation');
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /provider_receipt IS NOT NULL/);
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /RAISE EXCEPTION/);
+assert.doesNotMatch(schema.slice(duplicateGuard, uniqueIndex), /\b(?:DELETE|UPDATE)\s+payments\b/i,
+  'migration must never silently modify existing payment records');
+
+console.log('PASS: payment receipt migration refuses duplicate non-NULL values without modifying payment records.');
