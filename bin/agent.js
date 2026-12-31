@@ -15,14 +15,22 @@ const ALLOWED_ORIGINS = new Set(['https://devmate-siddhi.onrender.com', 'http://
 const TOKEN_FILE = path.join(__dirname, '..', '.devmate-access-key');
 let TOKEN;
 
-try {
-  TOKEN = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
-  if (!/^[a-f0-9]{64}$/i.test(TOKEN)) {
-    throw new Error('Invalid 64-character access key.');
+async function loadAccessKey() {
+  // The Windows launcher starts the dashboard first; allow it time to create
+  // the shared key before the Local Agent reads it.
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      const candidate = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+      if (!/^[a-f0-9]{64}$/i.test(candidate)) {
+        throw new Error('Invalid 64-character access key.');
+      }
+      TOKEN = candidate;
+      return;
+    } catch (error) {
+      if (error.code !== 'ENOENT' || attempt === 29) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
   }
-} catch (error) {
-  console.error('Access-key initialization failed:', error.message);
-  process.exit(1);
 }
 
 const previews = new Map();
@@ -1134,9 +1142,14 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log('\nDevMate Local Agent v1.9.1');
-  console.log(`Running: http://${HOST}:${PORT}`);
-  console.log('\nAccess token loaded successfully. Value hidden.');
-  console.log('\nPress Ctrl+C to stop.\n');
+loadAccessKey().then(() => {
+  server.listen(PORT, HOST, () => {
+    console.log('\nDevMate Local Agent v1.9.1');
+    console.log(`Running: http://${HOST}:${PORT}`);
+    console.log('\nAccess token loaded successfully. Value hidden.');
+    console.log('\nPress Ctrl+C to stop.\n');
+  });
+}).catch(error => {
+  console.error('Access-key initialization failed:', error.message);
+  process.exitCode = 1;
 });
