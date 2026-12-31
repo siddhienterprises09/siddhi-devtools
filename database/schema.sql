@@ -78,7 +78,7 @@ ALTER TABLE payments
 -- Refuse to build the unique index if a pre-existing installation already
 -- contains duplicate non-NULL receipts. Never choose or delete a payment row
 -- automatically; an operator must reconcile those records explicitly.
-DO $
+DO $$
 BEGIN
     IF EXISTS (
         SELECT provider_receipt
@@ -90,7 +90,7 @@ BEGIN
         RAISE EXCEPTION
             'Cannot create unique provider receipt index: duplicate non-NULL provider_receipt values exist; reconcile them manually before migration.';
     END IF;
-END $;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique
     ON payments(provider_receipt);
