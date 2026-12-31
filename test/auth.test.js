@@ -111,6 +111,49 @@ async function run() {
   assert.equal(failedLookups, 10);
   console.log('PASS: Login attempts are limited after ten failed attempts per process window');
 
+
+  let apiTokenInsert;
+  let apiTokenLookup;
+  let apiTokenRevoked = false;
+  const tokenPool = {
+    async query(sql, values = []) {
+      if (sql.includes('INSERT INTO api_tokens')) {
+        apiTokenInsert = { sql, values };
+        return { rows: [] };
+      }
+      if (sql.includes('UPDATE api_tokens t')) {
+        apiTokenLookup = { sql, values };
+        return { rows: apiTokenRevoked ? [] : [{ id: '41', email: 'tester@example.com', role: 'user', token_id: '9' }] };
+      }
+      if (sql.includes('UPDATE api_tokens SET revoked_at')) {
+        apiTokenRevoked = true;
+        return { rowCount: 1, rows: [{ id: '9' }] };
+      }
+      throw new Error('Unexpected SQL in CLI token test: ' + sql);
+    }
+  };
+  const issued = await auth.createCliToken(tokenPool, { id: '41' }, 'Test workstation');
+  assert.match(issued.token, /^sdv_[a-f0-9]{64}$/);
+  assert.equal(apiTokenInsert.values[0], '41');
+  assert.match(apiTokenInsert.values[1], /^[a-f0-9]{64}$/);
+  assert.notEqual(apiTokenInsert.values[1], issued.token);
+  assert.equal(apiTokenInsert.values[2], issued.token.slice(0, 12));
+  console.log('PASS: CLI token issuance stores only a SHA-256 hash and returns the raw token once');
+
+  const cliReq = { headers: { authorization: 'Bearer ' + issued.token } };
+  const cliUser = await auth.currentCliUser(tokenPool, cliReq);
+  assert.equal(cliUser.email, 'tester@example.com');
+  assert.equal(apiTokenLookup.values[0], apiTokenInsert.values[1]);
+  assert.match(apiTokenLookup.sql, /revoked_at IS NULL/);
+  assert.match(apiTokenLookup.sql, /expires_at > NOW\(\)/);
+  console.log('PASS: CLI bearer authentication rejects revoked and expired tokens at database level');
+
+  const revoked = await auth.revokeCliToken(tokenPool, cliReq);
+  assert.equal(revoked.status, 200);
+  const afterRevoke = await auth.currentCliUser(tokenPool, cliReq);
+  assert.equal(afterRevoke, null);
+  console.log('PASS: CLI token revocation invalidates the bearer token');
+
   console.log('All DevMate authentication tests passed.');
 }
 
