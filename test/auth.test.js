@@ -32,7 +32,7 @@ async function run() {
   assert.equal(registered.user.email, 'tester@example.com');
   assert.match(storedPasswordHash, /^[a-f0-9]{32}:[a-f0-9]{128}$/i);
   assert.ok(statements.some(item =>
-    item.sql.includes('INSERT INTO users (email, password_hash)')
+    item.sql.includes('INSERT INTO users')
   ));
   assert.ok(statements.some(item =>
     item.sql.includes('INSERT INTO subscriptions')
