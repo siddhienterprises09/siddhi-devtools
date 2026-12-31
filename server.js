@@ -1989,10 +1989,47 @@ async function initializeDatabase() {
   }
 }
 
+let stopPaymentEmailWorker = () => {};
+let shutdownStarted = false;
+
+async function shutdown(signal) {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  console.log('DevMate shutdown requested:', signal);
+  stopPaymentEmailWorker();
+
+  if (server.listening) {
+    await new Promise(resolve => {
+      server.close(() => resolve());
+      // Stop idle keep-alive connections while allowing active requests to finish.
+      server.closeIdleConnections?.();
+    });
+  }
+
+  if (dbPool) {
+    await dbPool.end().catch(error => {
+      console.error('Database pool shutdown failed:', error.message);
+    });
+  }
+}
+
+process.once('SIGINT', () => {
+  shutdown('SIGINT').catch(error => {
+    console.error('Graceful shutdown failed:', error.message);
+    process.exitCode = 1;
+  });
+});
+process.once('SIGTERM', () => {
+  shutdown('SIGTERM').catch(error => {
+    console.error('Graceful shutdown failed:', error.message);
+    process.exitCode = 1;
+  });
+});
+
 async function startServer() {
   try {
     await initializeDatabase();
-    startEmailWorker(dbPool, {
+    stopPaymentEmailWorker = startEmailWorker(dbPool, {
       apiKey: process.env.RESEND_API_KEY,
       from: process.env.EMAIL_FROM
     });
