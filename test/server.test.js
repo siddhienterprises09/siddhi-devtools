@@ -34,6 +34,24 @@ async function postDiagnose(log, environment = "Auto Detect", contentType = "app
 }
 
 async function assertDatabaseStartupFailureStopsServer() {
+  const missingDatabaseEnv = { ...process.env, PORT: String(PORT + 2), HOST: "127.0.0.1", NODE_ENV: "production", DEVMATE_ACCESS_KEY: "a".repeat(64) };
+  delete missingDatabaseEnv.DATABASE_URL;
+  delete missingDatabaseEnv.RENDER;
+  const missingDatabaseServer = spawn(process.execPath, ["server.js"], {
+    env: missingDatabaseEnv,
+    stdio: "ignore"
+  });
+  const missingDatabaseExitCode = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      missingDatabaseServer.kill();
+      reject(new Error("Server did not exit when production DATABASE_URL was missing"));
+    }, 5000);
+    missingDatabaseServer.once("error", error => { clearTimeout(timer); reject(error); });
+    missingDatabaseServer.once("close", code => { clearTimeout(timer); resolve(code); });
+  });
+  assert.equal(missingDatabaseExitCode, 1, "Production server must refuse to start without DATABASE_URL");
+  console.log("PASS: Production startup requires DATABASE_URL");
+
   const failedServer = spawn(process.execPath, ["server.js"], {
     env: {
       ...process.env,
