@@ -67,3 +67,21 @@ BEGIN
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+-- Revocable CLI/API credentials. Only SHA-256 token hashes are stored.
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT 'Siddhi CLI',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_used_at TIMESTAMPTZ,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user
+    ON api_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_expiry
+    ON api_tokens(expires_at);
