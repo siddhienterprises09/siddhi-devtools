@@ -1996,7 +1996,7 @@ async function shutdown(signal) {
   if (shutdownStarted) return;
   shutdownStarted = true;
   console.log('DevMate shutdown requested:', signal);
-  stopPaymentEmailWorker();
+  await stopPaymentEmailWorker();
 
   if (server.listening) {
     await new Promise(resolve => {
