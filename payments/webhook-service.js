@@ -49,21 +49,36 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
       return { status: 200, body: { success: true, duplicate: true } };
     }
 
+    // Read the owner without locking the payment first. Browser verification
+    // locks user then payment; using the same order here prevents a lock-order
+    // inversion and a possible deadlock between verification and webhook flows.
     const found = await client.query(
-      `SELECT p.id,p.user_id,p.amount_paise,p.currency,p.status,p.provider_payment_id,u.email
-       FROM payments p JOIN users u ON u.id=p.user_id
+      `SELECT p.id,p.user_id
+       FROM payments p
        WHERE p.provider='razorpay' AND p.provider_order_id=$1
-       FOR UPDATE OF p`,
+       LIMIT 1`,
       [payment.order_id]
     );
-    const row = found.rows[0];
+    const candidate = found.rows[0];
+    if (!candidate) {
+      await client.query('ROLLBACK');
+      return { status: 404, body: { success: false, error: 'Payment order not found; provider may retry.' } };
+    }
+    // Serialize subscription expiry updates for the same user, then lock and
+    // re-read the payment so all activation decisions use current row values.
+    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [candidate.user_id]);
+    const locked = await client.query(
+      `SELECT p.id,p.user_id,p.amount_paise,p.currency,p.status,p.provider_payment_id,u.email
+       FROM payments p JOIN users u ON u.id=p.user_id
+       WHERE p.id=$1 AND p.user_id=$2 AND p.provider='razorpay' AND p.provider_order_id=$3
+       FOR UPDATE OF p`,
+      [candidate.id, candidate.user_id, payment.order_id]
+    );
+    const row = locked.rows[0];
     if (!row) {
       await client.query('ROLLBACK');
       return { status: 404, body: { success: false, error: 'Payment order not found; provider may retry.' } };
     }
-    // Serialize subscription expiry updates for the same user. Different orders
-    // can be captured concurrently, so locking only the payment row is insufficient.
-    await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [row.user_id]);
 
     if (Number(row.amount_paise) !== Number(payment.amount) || row.currency !== payment.currency) {
       await client.query('ROLLBACK');
