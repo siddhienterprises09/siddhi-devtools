@@ -64,6 +64,12 @@ function checkLoginRate(ip) {
       loginAttempts.delete(key);
     }
   }
+  // Bound memory use if requests arrive from many distinct source addresses.
+  while (loginAttempts.size >= 10000 && !loginAttempts.has(ip)) {
+    const oldestKey = loginAttempts.keys().next().value;
+    if (oldestKey === undefined) break;
+    loginAttempts.delete(oldestKey);
+  }
 
   let entry = loginAttempts.get(ip);
 
