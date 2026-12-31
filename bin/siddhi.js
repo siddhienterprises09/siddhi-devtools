@@ -119,7 +119,7 @@ function promptForToken() {
     input.resume();
     const onData = chunk => {
       for (const char of chunk.toString('utf8')) {
-        if (char === '\\u0003') {
+        if (char === '\u0003') {
           cleanup();
           process.stdout.write('\\n');
           reject(new Error('Login cancelled.'));
@@ -131,7 +131,7 @@ function promptForToken() {
           resolve(value.trim());
           return;
         }
-        if (char === '\\u007f' || char === '\\b') {
+        if (char === '\u007f' || char === '\b') {
           value = value.slice(0, -1);
         } else if (char >= ' ' && char <= '~') {
           value += char;
@@ -148,7 +148,7 @@ function promptForToken() {
 }
 
 async function cliAccount(action, token) {
-  const base = (process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com').replace(/\\/$/, '');
+  const base = (process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com').replace(/\/$/, '');
   const headers = { Authorization: 'Bearer ' + token };
   const response = await fetch(base + (action === 'logout' ? '/api/cli/revoke' : '/api/cli/me'), {
     method: action === 'logout' ? 'POST' : 'GET',
