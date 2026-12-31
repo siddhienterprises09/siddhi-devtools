@@ -201,6 +201,10 @@ function rateLimit(req, res) {
 }
 
 
+async function authenticatedUser(pool, req) {
+  return (await auth.currentUser(pool, req)) || (await auth.currentCliUser(pool, req));
+}
+
 async function enforceMonthlyUsage(pool, userId, feature, limit) {
   const result = await pool.query(
     `INSERT INTO usage_counters (user_id, feature, period_start, usage_count, updated_at)
@@ -1624,7 +1628,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
       // Monthly quota for authenticated hosted diagnostic accounts.
       // Anonymous/local usage keeps the existing free diagnostic behavior.
       if (dbPool && (url.pathname === '/api/diagnose' || url.pathname === '/api/scan')) {
-        const quotaUser = await auth.currentUser(dbPool, req);
+        const quotaUser = await authenticatedUser(dbPool, req);
         if (quotaUser) {
           const entitlement = await activeSubscription(dbPool, quotaUser.id);
           const monthlyLimit = entitlement.isPro ? 1000 : 50;
@@ -1705,7 +1709,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
       if (url.pathname.startsWith('/api/smart-fix/')) {
         let smartFixUserId = 'local';
         if (dbPool) {
-          const smartFixUser = await auth.currentUser(dbPool, req);
+          const smartFixUser = await authenticatedUser(dbPool, req);
           if (!smartFixUser) return send(res, 401, { error: 'Login required for Smart Fix.' });
           smartFixUserId = String(smartFixUser.id);
         }
@@ -1782,7 +1786,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
               });
             }
 
-            const accessUser = await auth.currentUser(dbPool, req);
+            const accessUser = await authenticatedUser(dbPool, req);
 
             if (!accessUser) {
               return send(res, 401, {
