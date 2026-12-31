@@ -73,6 +73,47 @@ function runNpm(npmArgs, capture = false) {
   return null;
 }
 
+
+function credentialPath() {
+  return path.join(os.homedir(), '.siddhi-devtools', 'credentials.json');
+}
+
+function readCliToken() {
+  const envToken = process.env.SIDDHI_API_TOKEN;
+  if (envToken) return envToken;
+  const file = credentialPath();
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return typeof data.token === 'string' ? data.token : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCliToken(token) {
+  if (!/^sdv_[a-f0-9]{64}$/i.test(token)) {
+    throw new Error('Invalid token format. A DevMate CLI token should begin with sdv_.');
+  }
+  const dir = path.dirname(credentialPath());
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(credentialPath(), JSON.stringify({ token }) + '\\n', { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(credentialPath(), 0o600);
+}
+
+async function cliAccount(action, token) {
+  const base = (process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com').replace(/\\/$/, '');
+  const headers = { Authorization: 'Bearer ' + token };
+  const response = await fetch(base + (action === 'logout' ? '/api/cli/revoke' : '/api/cli/me'), {
+    method: action === 'logout' ? 'POST' : 'GET',
+    headers
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'DevMate authentication failed (HTTP ' + response.status + ').');
+  }
+  return data;
+}
+
 function help() {
   console.log(`
 Siddhi DevTools v${VERSION}
@@ -84,6 +125,9 @@ Commands:
   siddhi health
   siddhi doctor [log-file]
   siddhi doctor --text <error>
+  siddhi login <token>
+  siddhi whoami
+  siddhi logout
   siddhi init <project-name>\n  siddhi create <name> [basic|express|professional]
   siddhi install <package>
   siddhi uninstall <package>
@@ -433,6 +477,62 @@ function readDoctorInput(doctorArgs) {
 }
 
 switch (command) {
+  case 'login': {
+    const token = args[1];
+    if (!token) {
+      console.error('Usage: siddhi login <CLI-token>');
+      console.error('Create a CLI token from your signed-in DevMate account, then run this command.');
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      saveCliToken(token);
+      const account = await cliAccount('whoami', token);
+      console.log('Signed in as ' + account.user.email + ' (' + account.subscription.plan.toUpperCase() + ').');
+      console.log('CLI token saved in your user profile.');
+    } catch (error) {
+      try { fs.unlinkSync(credentialPath()); } catch {}
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    break;
+  }
+
+  case 'whoami': {
+    const token = readCliToken();
+    if (!token) {
+      console.error('Not signed in. Run: siddhi login <CLI-token>');
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      const account = await cliAccount('whoami', token);
+      console.log('Signed in as ' + account.user.email);
+      console.log('Plan: ' + account.subscription.plan.toUpperCase());
+      console.log('Pro active: ' + (account.subscription.isPro ? 'Yes' : 'No'));
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    break;
+  }
+
+  case 'logout': {
+    const token = readCliToken();
+    if (token) {
+      try {
+        await cliAccount('logout', token);
+        console.log('CLI token revoked on the server.');
+      } catch (error) {
+        console.error('Server revocation could not be confirmed: ' + error.message);
+      }
+    }
+    try { fs.unlinkSync(credentialPath()); } catch {}
+    console.log('Local CLI credentials removed.');
+    break;
+  }
+
+
   case 'help':
   case undefined:
     help();
