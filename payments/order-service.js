@@ -1,0 +1,284 @@
+'use strict';
+
+const crypto = require('node:crypto');
+
+const ORDER_AMOUNT_PAISE = 49900;
+const RAZORPAY_BASE_URL = 'https://api.razorpay.com/v1';
+
+function basicAuthorization(keyId, keySecret) {
+  return 'Basic ' + Buffer.from(keyId + ':' + keySecret).toString('base64');
+}
+
+function makeReceipt() {
+  return 'dm_' + crypto.randomBytes(16).toString('hex');
+}
+
+async function readJson(response) {
+  return response.json().catch(() => ({}));
+}
+
+async function createPaymentOrder({
+  pool,
+  userId,
+  keyId,
+  keySecret,
+  fetchImpl = fetch
+}) {
+  const receipt = makeReceipt();
+
+  // Persist a recovery reference before calling the external provider. If the
+  // provider succeeds while the database is unavailable, the order can later
+  // be found by its unique receipt.
+  const inserted = await pool.query(
+    `INSERT INTO payments
+     (user_id,provider,provider_receipt,amount_paise,currency,status)
+     VALUES ($1,'razorpay',$2,$3,'INR','pending')
+     RETURNING id`,
+    [userId, receipt, ORDER_AMOUNT_PAISE]
+  );
+  const paymentRecordId = inserted.rows[0]?.id;
+  if (!paymentRecordId) {
+    throw new Error('Payment recovery record could not be created.');
+  }
+
+  let response;
+  let order;
+  try {
+    response = await fetchImpl(RAZORPAY_BASE_URL + '/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: basicAuthorization(keyId, keySecret),
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        amount: ORDER_AMOUNT_PAISE,
+        currency: 'INR',
+        receipt,
+        notes: {
+          product: 'DevMate Pro',
+          user_id: String(userId),
+          term_days: '30'
+        }
+      }),
+      signal: AbortSignal.timeout(20000)
+    });
+    order = await readJson(response);
+  } catch {
+    // A timeout/network failure is ambiguous: Razorpay may have created the
+    // order even if the response never reached DevMate. Keep it pending.
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: 'PAYMENT_ORDER_PENDING',
+        receipt,
+        error: 'Order status is pending provider confirmation. Retry recovery shortly.'
+      }
+    };
+  }
+
+  if (!response.ok || !order.id) {
+    if (response.status >= 400 && response.status < 500) {
+      await pool.query(
+        "UPDATE payments SET status='failed' WHERE id=$1 AND status='pending'",
+        [paymentRecordId]
+      ).catch(() => {});
+    }
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: response.status >= 400 && response.status < 500
+          ? 'PAYMENT_PROVIDER_REJECTED'
+          : 'PAYMENT_ORDER_PENDING',
+        ...(response.status >= 400 && response.status < 500 ? {} : { receipt }),
+        error: 'Razorpay order creation could not be confirmed.'
+      }
+    };
+  }
+
+  if (
+    order.receipt !== receipt ||
+    Number(order.amount) !== ORDER_AMOUNT_PAISE ||
+    order.currency !== 'INR' ||
+    order.notes?.user_id !== String(userId)
+  ) {
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: 'PAYMENT_ORDER_MISMATCH',
+        receipt,
+        error: 'Provider order details did not match the pending payment record.'
+      }
+    };
+  }
+
+  try {
+    const saved = await pool.query(
+      `UPDATE payments SET provider_order_id=$1
+       WHERE id=$2 AND user_id=$3 AND provider_receipt=$4
+         AND status='pending' AND provider_order_id IS NULL`,
+      [order.id, paymentRecordId, userId, receipt]
+    );
+    if (saved.rowCount !== 1) {
+      throw new Error('Payment order association was not saved.');
+    }
+  } catch {
+    return {
+      status: 503,
+      body: {
+        success: false,
+        code: 'PAYMENT_ORDER_RECOVERY_REQUIRED',
+        receipt,
+        error: 'The provider order exists but its local association is pending. Use recovery with this receipt.'
+      }
+    };
+  }
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      keyId,
+      orderId: order.id,
+      receipt,
+      amount: ORDER_AMOUNT_PAISE,
+      currency: 'INR',
+      name: 'Siddhi Enterprises',
+      description: 'DevMate Pro - 30 days'
+    }
+  };
+}
+
+async function recoverPaymentOrder({
+  pool,
+  userId,
+  receipt,
+  keyId,
+  keySecret,
+  fetchImpl = fetch
+}) {
+  if (typeof receipt !== 'string' || !/^dm_[a-f0-9]{32}$/.test(receipt)) {
+    return { status: 400, body: { success: false, error: 'Invalid recovery receipt.' } };
+  }
+
+  const local = await pool.query(
+    `SELECT id,provider_order_id,provider_receipt,amount_paise,currency,status
+     FROM payments
+     WHERE user_id=$1 AND provider='razorpay' AND provider_receipt=$2
+     LIMIT 1`,
+    [userId, receipt]
+  );
+  const payment = local.rows[0];
+  if (!payment) {
+    return { status: 404, body: { success: false, error: 'Payment recovery record not found.' } };
+  }
+
+  if (payment.provider_order_id) {
+    return {
+      status: 200,
+      body: {
+        success: true,
+        recovered: true,
+        keyId,
+        orderId: payment.provider_order_id,
+        receipt,
+        amount: Number(payment.amount_paise),
+        currency: payment.currency
+      }
+    };
+  }
+
+  if (payment.status !== 'pending') {
+    return { status: 409, body: { success: false, error: 'This payment order is not recoverable.' } };
+  }
+
+  let response;
+  let collection;
+  try {
+    const query = new URLSearchParams({ receipt, count: '10' });
+    response = await fetchImpl(RAZORPAY_BASE_URL + '/orders?' + query.toString(), {
+      headers: { Authorization: basicAuthorization(keyId, keySecret) },
+      signal: AbortSignal.timeout(20000)
+    });
+    collection = await readJson(response);
+  } catch {
+    return {
+      status: 502,
+      body: { success: false, code: 'PAYMENT_RECOVERY_UNAVAILABLE', error: 'Could not check provider order status. Retry later.' }
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      status: 502,
+      body: { success: false, code: 'PAYMENT_RECOVERY_UNAVAILABLE', error: 'Could not check provider order status. Retry later.' }
+    };
+  }
+
+  const matches = Array.isArray(collection.items)
+    ? collection.items.filter(item => item.receipt === receipt)
+    : [];
+  if (matches.length === 0) {
+    return {
+      status: 404,
+      body: { success: false, code: 'PAYMENT_ORDER_NOT_FOUND_YET', receipt, error: 'No provider order is available for this receipt yet. Retry recovery later.' }
+    };
+  }
+  if (matches.length !== 1) {
+    return {
+      status: 409,
+      body: { success: false, error: 'Multiple provider orders matched this recovery receipt. Manual review is required.' }
+    };
+  }
+
+  const order = matches[0];
+  if (
+    typeof order.id !== 'string' ||
+    !/^order_[A-Za-z0-9]+$/.test(order.id) ||
+    Number(order.amount) !== Number(payment.amount_paise) ||
+    order.currency !== payment.currency ||
+    order.notes?.user_id !== String(userId)
+  ) {
+    return {
+      status: 409,
+      body: { success: false, error: 'Provider order details did not match this account and payment record.' }
+    };
+  }
+
+  const saved = await pool.query(
+    `UPDATE payments SET provider_order_id=$1
+     WHERE id=$2 AND user_id=$3 AND provider_receipt=$4
+       AND status='pending' AND provider_order_id IS NULL`,
+    [order.id, payment.id, userId, receipt]
+  );
+
+  if (saved.rowCount !== 1) {
+    const latest = await pool.query(
+      'SELECT provider_order_id FROM payments WHERE id=$1 AND user_id=$2',
+      [payment.id, userId]
+    );
+    if (latest.rows[0]?.provider_order_id !== order.id) {
+      return {
+        status: 409,
+        body: { success: false, error: 'Payment order changed during recovery. Retry or request manual review.' }
+      };
+    }
+  }
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      recovered: true,
+      keyId,
+      orderId: order.id,
+      receipt,
+      amount: Number(payment.amount_paise),
+      currency: payment.currency
+    }
+  };
+}
+
+module.exports = { createPaymentOrder, recoverPaymentOrder };
