@@ -128,3 +128,34 @@ ALTER TABLE payment_email_outbox
     ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE payment_email_outbox
     ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+
+
+-- Link each Pro entitlement to the payment that created it so refunds and
+-- disputes affect only the matching subscription period.
+ALTER TABLE subscriptions
+    ADD COLUMN IF NOT EXISTS payment_id BIGINT REFERENCES payments(id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_payment_unique
+    ON subscriptions(payment_id)
+    WHERE payment_id IS NOT NULL;
+
+-- Razorpay dispute lifecycle. A dispute remains unresolved until a definitive
+-- win/loss event; "closed" alone does not restore access.
+CREATE TABLE IF NOT EXISTS payment_disputes (
+    dispute_id TEXT PRIMARY KEY,
+    payment_id BIGINT NOT NULL REFERENCES payments(id),
+    status TEXT NOT NULL
+        CHECK (status IN ('open', 'under_review', 'action_required', 'won', 'lost', 'closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_disputes_payment
+    ON payment_disputes(payment_id, status);
+
+-- Suspended subscriptions are inaccessible while a chargeback is under review.
+ALTER TABLE subscriptions
+    DROP CONSTRAINT IF EXISTS subscriptions_status_check;
+ALTER TABLE subscriptions
+    ADD CONSTRAINT subscriptions_status_check
+    CHECK (status IN ('inactive', 'active', 'cancelled', 'expired', 'suspended'));
