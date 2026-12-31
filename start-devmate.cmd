@@ -27,6 +27,8 @@ echo Dashboard: http://localhost:%PORT%
 echo Keep this window open while using DevMate.
 echo Press Ctrl+C to stop the local server.
 start "" cmd /c "timeout /t 4 /nobreak >nul ^& start http://localhost:%PORT%"
+rem Start the authenticated Local Agent in a separate window for local project workflows.
+start "DevMate Local Agent" /D "%~dp0" cmd /k "timeout /t 3 /nobreak >nul ^& node bin\agent.js"
 set HOST=127.0.0.1
 node server.js
 popd
