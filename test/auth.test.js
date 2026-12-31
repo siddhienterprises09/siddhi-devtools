@@ -52,7 +52,7 @@ async function run() {
   const pool = {
     async query(sql, values = []) {
       loginQueries.push({ sql, values });
-      if (sql.includes('SELECT id, email, password_hash FROM users')) {
+      if (/SELECT\\s+id,\\s*email,\\s*password_hash\\b/i.test(sql) && /FROM\\s+users\\b/i.test(sql)) {
         return { rows: [{ id: '41', email: 'tester@example.com', password_hash: storedPasswordHash }] };
       }
       if (sql.includes('INSERT INTO sessions')) return { rows: [] };
