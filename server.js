@@ -16,6 +16,7 @@ const { hasActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder } = require('./payments/order-service');
 const { handleRazorpayWebhook } = require('./payments/webhook-service');
+const { startEmailWorker } = require('./payments/email-worker');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -1964,6 +1965,10 @@ async function initializeDatabase() {
 async function startServer() {
   try {
     await initializeDatabase();
+    startEmailWorker(dbPool, {
+      apiKey: process.env.RESEND_API_KEY,
+      from: process.env.EMAIL_FROM
+    });
   } catch (error) {
     console.error(
       'PostgreSQL initialization failed; server will not start:',
