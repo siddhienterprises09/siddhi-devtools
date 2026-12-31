@@ -11,29 +11,60 @@ function validSignature(rawBody, signature, secret) {
   return supplied.length === expected.length && crypto.timingSafeEqual(expected, supplied);
 }
 
+const ID = {
+  payment: /^pay_[A-Za-z0-9]+$/,
+  order: /^order_[A-Za-z0-9]+$/,
+  refund: /^rfnd_[A-Za-z0-9]+$/,
+  dispute: /^disp_[A-Za-z0-9]+$/
+};
+
 async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId }) {
-  if (!validSignature(rawBody, signature, secret)) {
+  if (!validSignature(rawBody, signature, secret))
     return { status: 400, body: { success: false, error: 'Invalid webhook signature.' } };
-  }
-  if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 200) {
+  if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 200)
     return { status: 400, body: { success: false, error: 'Invalid webhook event ID.' } };
-  }
 
   let event;
   try { event = JSON.parse(rawBody.toString('utf8')); }
   catch { return { status: 400, body: { success: false, error: 'Invalid webhook JSON.' } }; }
 
-  // Acknowledge valid events that do not affect subscription activation.
-  if (event.event !== 'payment.captured') {
+  const type = event.event;
+  const supported = new Set([
+    'payment.captured', 'refund.processed',
+    'payment.dispute.created', 'payment.dispute.won',
+    'payment.dispute.lost', 'payment.dispute.closed'
+  ]);
+  if (!supported.has(type))
     return { status: 200, body: { success: true, ignored: true } };
+
+  const entity = type === 'payment.captured'
+    ? event.payload?.payment?.entity
+    : type === 'refund.processed'
+      ? event.payload?.refund?.entity
+      : event.payload?.dispute?.entity;
+
+  if (!entity || typeof entity.payment_id !== 'string' && type !== 'payment.captured')
+    return { status: 400, body: { success: false, error: 'Invalid payment lifecycle payload.' } };
+
+  if (type === 'payment.captured') {
+    if (typeof entity.id !== 'string' || !ID.payment.test(entity.id) ||
+        typeof entity.order_id !== 'string' || !ID.order.test(entity.order_id) ||
+        !Number.isSafeInteger(Number(entity.amount)) || Number(entity.amount) <= 0 ||
+        typeof entity.currency !== 'string' || entity.status !== 'captured')
+      return { status: 400, body: { success: false, error: 'Invalid captured-payment payload.' } };
+  } else if (!ID.payment.test(entity.payment_id)) {
+    return { status: 400, body: { success: false, error: 'Invalid payment reference in lifecycle event.' } };
   }
 
-  const payment = event.payload?.payment?.entity;
-  if (!payment || typeof payment.id !== 'string' || !/^pay_[A-Za-z0-9]+$/.test(payment.id) ||
-      typeof payment.order_id !== 'string' || !/^order_[A-Za-z0-9]+$/.test(payment.order_id) ||
-      !Number.isSafeInteger(Number(payment.amount)) || typeof payment.currency !== 'string' ||
-      payment.status !== 'captured') {
-    return { status: 400, body: { success: false, error: 'Invalid captured-payment payload.' } };
+  if (type === 'refund.processed' &&
+      (typeof entity.id !== 'string' || !ID.refund.test(entity.id) ||
+       !Number.isSafeInteger(Number(entity.amount)) || Number(entity.amount) <= 0 ||
+       typeof entity.currency !== 'string' || entity.status !== 'processed')) {
+    return { status: 400, body: { success: false, error: 'Invalid processed-refund payload.' } };
+  }
+  if (type.startsWith('payment.dispute.') &&
+      (typeof entity.id !== 'string' || !ID.dispute.test(entity.id))) {
+    return { status: 400, body: { success: false, error: 'Invalid dispute payload.' } };
   }
 
   const client = await pool.connect();
@@ -42,86 +73,175 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
     const eventInsert = await client.query(
       `INSERT INTO payment_webhook_events(event_id,event_type)
        VALUES ($1,$2) ON CONFLICT (event_id) DO NOTHING RETURNING event_id`,
-      [eventId.trim(), event.event]
+      [eventId.trim(), type]
     );
     if (eventInsert.rowCount === 0) {
       await client.query('COMMIT');
       return { status: 200, body: { success: true, duplicate: true } };
     }
 
-    // Read the owner without locking the payment first. Browser verification
-    // locks user then payment; using the same order here prevents a lock-order
-    // inversion and a possible deadlock between verification and webhook flows.
-    const found = await client.query(
-      `SELECT p.id,p.user_id
-       FROM payments p
-       WHERE p.provider='razorpay' AND p.provider_order_id=$1
-       LIMIT 1`,
-      [payment.order_id]
-    );
-    const candidate = found.rows[0];
+    let candidate;
+    if (type === 'payment.captured') {
+      const found = await client.query(
+        `SELECT p.id,p.user_id FROM payments p
+         WHERE p.provider='razorpay' AND p.provider_order_id=$1 LIMIT 1`,
+        [entity.order_id]
+      );
+      candidate = found.rows[0];
+    } else {
+      const found = await client.query(
+        `SELECT p.id,p.user_id FROM payments p
+         WHERE p.provider='razorpay' AND p.provider_payment_id=$1 LIMIT 1`,
+        [entity.payment_id]
+      );
+      candidate = found.rows[0];
+    }
     if (!candidate) {
       await client.query('ROLLBACK');
-      return { status: 404, body: { success: false, error: 'Payment order not found; provider may retry.' } };
+      return { status: 404, body: { success: false, error: 'Payment not found; provider may retry.' } };
     }
-    // Serialize subscription expiry updates for the same user, then lock and
-    // re-read the payment so all activation decisions use current row values.
+
+    // Consistent lock order: user first, then payment.
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [candidate.user_id]);
     const locked = await client.query(
-      `SELECT p.id,p.user_id,p.amount_paise,p.currency,p.status,p.provider_payment_id,u.email
+      `SELECT p.id,p.user_id,p.amount_paise,p.currency,p.status,p.provider_payment_id,
+              p.provider_order_id,u.email
        FROM payments p JOIN users u ON u.id=p.user_id
-       WHERE p.id=$1 AND p.user_id=$2 AND p.provider='razorpay' AND p.provider_order_id=$3
-       FOR UPDATE OF p`,
-      [candidate.id, candidate.user_id, payment.order_id]
+       WHERE p.id=$1 AND p.user_id=$2 FOR UPDATE OF p`,
+      [candidate.id, candidate.user_id]
     );
     const row = locked.rows[0];
     if (!row) {
       await client.query('ROLLBACK');
-      return { status: 404, body: { success: false, error: 'Payment order not found; provider may retry.' } };
+      return { status: 404, body: { success: false, error: 'Payment not found; provider may retry.' } };
     }
 
-    if (Number(row.amount_paise) !== Number(payment.amount) || row.currency !== payment.currency) {
-      await client.query('ROLLBACK');
-      return { status: 409, body: { success: false, error: 'Payment amount or currency mismatch.' } };
-    }
-    if (row.status === 'verified') {
-      if (row.provider_payment_id !== payment.id) {
+    if (type === 'payment.captured') {
+      if (Number(row.amount_paise) !== Number(entity.amount) || row.currency !== entity.currency) {
         await client.query('ROLLBACK');
-        return { status: 409, body: { success: false, error: 'Order already used by another payment.' } };
+        return { status: 409, body: { success: false, error: 'Payment amount or currency mismatch.' } };
+      }
+      if (row.status === 'verified') {
+        if (row.provider_payment_id !== entity.id) {
+          await client.query('ROLLBACK');
+          return { status: 409, body: { success: false, error: 'Order already used by another payment.' } };
+        }
+        await client.query('COMMIT');
+        return { status: 200, body: { success: true, alreadyVerified: true } };
+      }
+      if (row.status !== 'pending') {
+        await client.query('ROLLBACK');
+        return { status: 409, body: { success: false, error: 'Payment is not pending.' } };
+      }
+      const updated = await client.query(
+        `UPDATE payments SET status='verified',provider_payment_id=$1
+         WHERE id=$2 AND status='pending'`,
+        [entity.id, row.id]
+      );
+      if (updated.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return { status: 409, body: { success: false, error: 'Payment state changed; retry webhook.' } };
+      }
+      await client.query(
+        `INSERT INTO subscriptions(user_id,payment_id,plan,status,starts_at,expires_at)
+         SELECT $1,$2,'pro','active',s.start_at,s.start_at + INTERVAL '30 days'
+         FROM (SELECT GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())) AS start_at
+               FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active') s
+         ON CONFLICT (payment_id) WHERE payment_id IS NOT NULL DO NOTHING`,
+        [row.user_id, row.id]
+      );
+      await client.query(
+        `INSERT INTO payment_email_outbox(payment_id,user_id,email,template)
+         VALUES ($1,$2,$3,'pro-activated')
+         ON CONFLICT (payment_id,template) DO NOTHING`,
+        [row.id, row.user_id, row.email]
+      );
+      await client.query('COMMIT');
+      return { status: 200, body: { success: true, activated: true, emailQueued: true } };
+    }
+
+    if (row.status !== 'verified' && row.status !== 'refunded') {
+      await client.query('ROLLBACK');
+      return { status: 409, body: { success: false, error: 'Payment is not verified.' } };
+    }
+
+    if (type === 'refund.processed') {
+      if (row.currency !== entity.currency) {
+        await client.query('ROLLBACK');
+        return { status: 409, body: { success: false, error: 'Refund currency mismatch.' } };
+      }
+      await client.query(
+        `INSERT INTO payment_refunds(refund_id,payment_id,amount_paise,currency,status)
+         VALUES ($1,$2,$3,$4,'processed')
+         ON CONFLICT (refund_id) DO NOTHING`,
+        [entity.id, row.id, Number(entity.amount), entity.currency]
+      );
+      const totals = await client.query(
+        `SELECT COALESCE(SUM(amount_paise),0) AS refunded_paise
+         FROM payment_refunds WHERE payment_id=$1 AND status='processed'`,
+        [row.id]
+      );
+      const fullyRefunded = Number(totals.rows[0]?.refunded_paise || 0) >= Number(row.amount_paise);
+      if (fullyRefunded) {
+        await client.query(`UPDATE payments SET status='refunded' WHERE id=$1`, [row.id]);
+        await client.query(
+          `UPDATE subscriptions SET status='cancelled'
+           WHERE payment_id=$1 AND status IN ('active','suspended')`,
+          [row.id]
+        );
       }
       await client.query('COMMIT');
-      return { status: 200, body: { success: true, alreadyVerified: true } };
-    }
-    if (row.status !== 'pending') {
-      await client.query('ROLLBACK');
-      return { status: 409, body: { success: false, error: 'Payment is not pending.' } };
+      return { status: 200, body: { success: true, refundRecorded: true, fullyRefunded } };
     }
 
-    const updated = await client.query(
-      `UPDATE payments SET status='verified',provider_payment_id=$1
-       WHERE id=$2 AND status='pending'`,
-      [payment.id, row.id]
+    const disputeStatus = type === 'payment.dispute.created' ? 'open'
+      : type === 'payment.dispute.won' ? 'won'
+        : type === 'payment.dispute.lost' ? 'lost' : 'closed';
+    await client.query(
+      `INSERT INTO payment_disputes(dispute_id,payment_id,status)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (dispute_id) DO UPDATE SET status=EXCLUDED.status,updated_at=NOW()
+       WHERE payment_disputes.payment_id=EXCLUDED.payment_id`,
+      [entity.id, row.id, disputeStatus]
     );
-    if (updated.rowCount !== 1) {
-      await client.query('ROLLBACK');
-      return { status: 409, body: { success: false, error: 'Payment state changed; retry webhook.' } };
-    }
 
-    await client.query(
-      `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at)
-       SELECT $1,'pro','active',s.start_at,s.start_at + INTERVAL '30 days'
-       FROM (SELECT GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())) AS start_at
-             FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active') s`,
-      [row.user_id]
-    );
-    await client.query(
-      `INSERT INTO payment_email_outbox(payment_id,user_id,email,template)
-       VALUES ($1,$2,$3,'pro-activated')
-       ON CONFLICT (payment_id,template) DO NOTHING`,
-      [row.id, row.user_id, row.email]
-    );
+    if (disputeStatus === 'open') {
+      await client.query(
+        `UPDATE subscriptions SET status='suspended'
+         WHERE payment_id=$1 AND status='active'`,
+        [row.id]
+      );
+    } else if (disputeStatus === 'lost') {
+      await client.query(
+        `UPDATE subscriptions SET status='cancelled'
+         WHERE payment_id=$1 AND status IN ('active','suspended')`,
+        [row.id]
+      );
+    } else if (disputeStatus === 'won') {
+      const refundTotals = await client.query(
+        `SELECT COALESCE(SUM(amount_paise),0) AS refunded_paise
+         FROM payment_refunds WHERE payment_id=$1 AND status='processed'`,
+        [row.id]
+      );
+      if (Number(refundTotals.rows[0]?.refunded_paise || 0) < Number(row.amount_paise)) {
+        await client.query(
+          `UPDATE subscriptions SET status='active'
+           WHERE payment_id=$1 AND status='suspended'
+             AND starts_at <= NOW() AND expires_at > NOW()`,
+          [row.id]
+        );
+      } else {
+        await client.query(
+          `UPDATE subscriptions SET status='cancelled'
+           WHERE payment_id=$1 AND status='suspended'`,
+          [row.id]
+        );
+      }
+    }
+    // A "closed" dispute is not treated as a win: keep any suspension in place
+    // until Razorpay sends an explicit won/lost outcome.
     await client.query('COMMIT');
-    return { status: 200, body: { success: true, activated: true, emailQueued: true } };
+    return { status: 200, body: { success: true, disputeStatus } };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
