@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS payment_email_outbox (
         CHECK (status IN ('pending', 'sent', 'failed')),
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     last_error TEXT,
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    locked_until TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     sent_at TIMESTAMPTZ,
     UNIQUE (payment_id, template)
@@ -103,3 +105,9 @@ CREATE TABLE IF NOT EXISTS payment_email_outbox (
 
 CREATE INDEX IF NOT EXISTS idx_payment_email_outbox_pending
     ON payment_email_outbox(status, created_at);
+
+-- Retry and lease fields for safely recoverable email delivery.
+ALTER TABLE payment_email_outbox
+    ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE payment_email_outbox
+    ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
