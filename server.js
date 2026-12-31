@@ -1567,6 +1567,13 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
       }
 
       if (url.pathname === '/api/local-diagnose') {
+        if (!isLoopbackRequest(req)) {
+          return send(res, 403, {
+            success: false,
+            code: 'LOCAL_WORKSPACE_REQUIRED',
+            error: 'Local project diagnosis is available only through DevMate running on this computer.'
+          });
+        }
         if (typeof body.projectPath !== 'string' || !path.isAbsolute(body.projectPath)) {
           return send(res, 400, { success: false, error: 'Enter a valid absolute project path.' });
         }
@@ -1574,6 +1581,13 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
       }
 
       if (url.pathname.startsWith('/api/smart-fix/')) {
+        if (!isLoopbackRequest(req)) {
+          return send(res, 403, {
+            success: false,
+            code: 'LOCAL_WORKSPACE_REQUIRED',
+            error: 'Smart Fix filesystem operations require DevMate running locally on this computer. Hosted workspace support is not enabled.'
+          });
+        }
         let smartFixUserId = 'local';
         if (dbPool) {
           const smartFixUser = await auth.currentUser(dbPool, req);
