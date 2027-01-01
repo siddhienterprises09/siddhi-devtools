@@ -633,7 +633,12 @@ async function api(url, options={}) {
   });
   clearDevMateKeyOnUnauthorized(response);
  const data = await response.json().catch(() => ({}));
- if (!response.ok) throw new Error(data.error || 'Request failed: ' + response.status);
+ if (!response.ok) {
+  const error = new Error(data.error || 'Request failed: ' + response.status);
+  error.data = data;
+  error.status = response.status;
+  throw error;
+ }
  return data;
 }
 
@@ -1275,12 +1280,37 @@ $('buyProBtn').addEventListener('click', async () => {
   message.textContent = 'Creating payment order...';
 
   try {
-    const order = await api('/api/payments/create-order', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({})
-    });
+    let order;
+    const pendingReceipt = sessionStorage.getItem('devmatePaymentRecoveryReceipt');
+    if (pendingReceipt) {
+      message.textContent = 'Recovering your previous payment order...';
+      order = await api('/api/payments/recover-order', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ receipt: pendingReceipt })
+      });
+    } else {
+      try {
+        order = await api('/api/payments/create-order', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+      } catch (error) {
+        if (!error.data?.receipt) throw error;
+        sessionStorage.setItem('devmatePaymentRecoveryReceipt', error.data.receipt);
+        message.textContent = 'Recovering your payment order...';
+        order = await api('/api/payments/recover-order', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ receipt: error.data.receipt })
+        });
+      }
+    }
+    if (order.receipt) sessionStorage.setItem('devmatePaymentRecoveryReceipt', order.receipt);
 
     if (!window.Razorpay) {
       await new Promise((resolve, reject) => {
@@ -1315,6 +1345,7 @@ $('buyProBtn').addEventListener('click', async () => {
             })
           });
 
+          sessionStorage.removeItem('devmatePaymentRecoveryReceipt');
           await refreshAccount();
           message.textContent = 'Payment verified. Pro activated.';
         } catch (error) {
