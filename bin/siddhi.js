@@ -120,13 +120,13 @@ function promptForToken() {
       for (const char of chunk.toString('utf8')) {
         if (char === '\u0003') {
           cleanup();
-          process.stdout.write('\\n');
+          process.stdout.write('\n');
           reject(new Error('Login cancelled.'));
           return;
         }
-        if (char === '\\r' || char === '\\n') {
+        if (char === '\r' || char === '\n') {
           cleanup();
-          process.stdout.write('\\n');
+          process.stdout.write('\n');
           resolve(value.trim());
           return;
         }
