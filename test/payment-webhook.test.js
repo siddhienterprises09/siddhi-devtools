@@ -94,8 +94,9 @@ function makePool({ duplicate = false, alreadyVerified = false } = {}) {
   });
   assert.equal(replay.status, 200);
   assert.equal(replay.body.alreadyVerified, true);
-  assert.equal(replayPool.calls.some(x => x.q.includes('INSERT INTO subscriptions')), false);
-  assert.equal(replayPool.calls.some(x => x.q.includes('INSERT INTO payment_email_outbox')), false);
+  assert.equal(replay.body.emailQueued, true);
+  assert.equal(replayPool.calls.some(x => x.q.includes('INSERT INTO subscriptions')), true);
+  assert.equal(replayPool.calls.some(x => x.q.includes('INSERT INTO payment_email_outbox')), true);
 
   const mismatchEvent = {
     ...event,
