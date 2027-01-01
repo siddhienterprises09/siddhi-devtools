@@ -21,9 +21,12 @@ function fail(message) {
 }
 
 function main() {
-  const errorText = process.env.INPUT_ERROR_TEXT || '';
-  const logFile = process.env.INPUT_LOG_FILE || '';
-  const version = process.env.INPUT_PACKAGE_VERSION || 'latest';
+  // GitHub Actions exposes input names with their declared hyphens preserved.
+  // Accept underscore aliases as a compatibility fallback for local tests.
+  const input = name => process.env['INPUT_' + name] || process.env['INPUT_' + name.replace(/-/g, '_')] || '';
+  const errorText = input('ERROR-TEXT');
+  const logFile = input('LOG-FILE');
+  const version = input('PACKAGE-VERSION') || 'latest';
 
   if ((!errorText && !logFile) || (errorText && logFile)) {
     fail('Provide exactly one of error-text or log-file.');
