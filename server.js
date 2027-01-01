@@ -1376,34 +1376,37 @@ const server = http.createServer(async (req, res) => {
         return send(res, 415, { success: false, error: 'Use application/json.' });
       }
 
-      // Apply a route-specific shared PostgreSQL limit to every public
-      // authentication POST endpoint, including registration, verification
-      // and resend. Fail closed if shared protection is unavailable.
-      const authIp = getClientIp(req);
-      const authPolicy = url.pathname === '/api/auth/register'
-        ? { limit: 5, windowMs: 15 * 60 * 1000 }
-        : url.pathname === '/api/auth/resend-verification'
-          ? { limit: 3, windowMs: 60 * 1000 }
-          : { limit: 20, windowMs: 60 * 1000 };
-      try {
-        const allowed = await consumeRateLimit(
-          dbPool,
-          'auth-route:' + url.pathname + ':' + authIp,
-          authPolicy.limit,
-          authPolicy.windowMs
-        );
-        if (!allowed) {
-          return send(res, 429, {
+      // Login has its own dedicated shared PostgreSQL limiter in auth.login().
+      // Apply route-specific protection only to registration, verification
+      // and resend endpoints; unknown auth routes are not counted.
+      const authPolicies = {
+        '/api/auth/register': { limit: 5, windowMs: 15 * 60 * 1000 },
+        '/api/auth/verify-email': { limit: 20, windowMs: 60 * 1000 },
+        '/api/auth/resend-verification': { limit: 3, windowMs: 60 * 1000 }
+      };
+      const authPolicy = authPolicies[url.pathname];
+      if (authPolicy) {
+        const authIp = getClientIp(req);
+        try {
+          const allowed = await consumeRateLimit(
+            dbPool,
+            'auth-route:' + url.pathname + ':' + authIp,
+            authPolicy.limit,
+            authPolicy.windowMs
+          );
+          if (!allowed) {
+            return send(res, 429, {
+              success: false,
+              error: 'Too many requests. Please try again later.'
+            });
+          }
+        } catch (error) {
+          console.error('Authentication rate-limit check failed:', error.message);
+          return send(res, 503, {
             success: false,
-            error: 'Too many requests. Please try again later.'
+            error: 'Account protection is temporarily unavailable. Please try again.'
           });
         }
-      } catch (error) {
-        console.error('Authentication rate-limit check failed:', error.message);
-        return send(res, 503, {
-          success: false,
-          error: 'Account protection is temporarily unavailable. Please try again.'
-        });
       }
 
       if (!rateLimit(req, res)) return;
