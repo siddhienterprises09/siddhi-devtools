@@ -10,9 +10,22 @@ const { Pool } = require('pg');
 const databaseUrl = process.env.PAYMENT_VERIFY_TEST_DATABASE_URL;
 const expectedDatabase = process.env.PAYMENT_VERIFY_TEST_EXPECTED_DATABASE;
 if (!databaseUrl || !expectedDatabase) throw new Error('Dedicated payment verification test database settings are required.');
-const parsedDatabase = new URL(databaseUrl).pathname.slice(1);
-if (parsedDatabase !== expectedDatabase || !/_tests?$/i.test(expectedDatabase)) {
-  throw new Error('Refusing to run payment verification test against an unexpected database.');
+if (process.env.PAYMENT_VERIFY_TEST_ALLOW_SCHEMA !== '1') {
+  throw new Error('Refusing payment verification schema setup without PAYMENT_VERIFY_TEST_ALLOW_SCHEMA=1.');
+}
+const parsedUrl = new URL(databaseUrl);
+const parsedDatabase = decodeURIComponent(parsedUrl.pathname.slice(1));
+const allowedHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+if (
+  parsedDatabase !== expectedDatabase ||
+  !/_tests?$/i.test(expectedDatabase) ||
+  !allowedHosts.has(parsedUrl.hostname) ||
+  parsedUrl.searchParams.has('host') ||
+  parsedUrl.searchParams.has('hostaddr') ||
+  parsedUrl.username !== 'devmate' ||
+  parsedUrl.port !== '5432'
+) {
+  throw new Error('Refusing payment verification schema setup: only the approved disposable local devmate:5432 database is permitted.');
 }
 
 const pool = new Pool({ connectionString: databaseUrl, max: 3 });
@@ -40,6 +53,20 @@ async function waitForServer() {
 
 async function run() {
   try {
+    const server = await pool.query(
+      'SELECT current_database() AS name, inet_server_addr()::text AS address, inet_server_port() AS port, current_user AS role'
+    );
+    const connected = server.rows[0];
+    const address = connected?.address;
+    const isLoopbackAddress = address === '::1' || /^127(?:\\.\\d{1,3}){3}$/.test(address || '');
+    if (
+      !isLoopbackAddress ||
+      connected?.name !== expectedDatabase ||
+      Number(connected?.port) !== 5432 ||
+      connected?.role !== 'devmate'
+    ) {
+      throw new Error('Refusing payment verification schema setup: connected PostgreSQL server must be loopback, disposable, port 5432, and role devmate.');
+    }
     const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
     await pool.query(schema);
     child = spawn(process.execPath, ['server.js'], {
