@@ -49,6 +49,8 @@ function createMailer(config) {
     host: config.host,
     port: config.port,
     secure: config.secure,
+    requireTLS: !config.secure,
+    tls: { minVersion: 'TLSv1.2' },
     auth: { user: config.user, pass: config.pass },
     connectionTimeout: 10000,
     greetingTimeout: 10000,
@@ -180,7 +182,16 @@ async function register(pool, email, password) {
     return { status: 400, error: 'Password must be 12 to 128 characters.' };
   }
 
-  const verificationRequired = Boolean(smtpConfig());
+  const mailConfig = smtpConfig();
+  const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  if (production && !mailConfig) {
+    return {
+      status: 503,
+      error: 'Email verification service is not configured. Registration is temporarily unavailable.'
+    };
+  }
+
+  const verificationRequired = Boolean(mailConfig);
   const passwordHash = await hashPassword(password);
   const client = await pool.connect();
   let user;
