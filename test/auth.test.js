@@ -192,6 +192,7 @@ async function run() {
 
   const unverifiedLoginPool = {
     async query(sql) {
+      if (sql.includes('INSERT INTO rate_limit_counters')) return { rows: [{ request_count: 1 }] };
       if (sql.includes('SELECT id, email, password_hash')) {
         return { rows: [{
           id: '41',
