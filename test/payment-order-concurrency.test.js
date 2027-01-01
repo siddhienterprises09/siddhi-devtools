@@ -1,7 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
 const { Pool } = require('pg');
+const auth = require('../auth');
 const { createPaymentOrder, recoverPaymentOrder } = require('../payments/order-service');
 
 const pool = new Pool({ connectionString: process.env.PAYMENT_TEST_DATABASE_URL, max: 8 });
@@ -27,6 +30,19 @@ async function setup() {
     throw new Error('Refusing to drop payments table: connected database name does not match the expected disposable test database.');
   }
   await pool.query('DROP TABLE IF EXISTS payments');
+  await pool.query(`CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user'
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
+    id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS subscriptions (
+    id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+    plan TEXT NOT NULL, status TEXT NOT NULL,
+    starts_at TIMESTAMPTZ, expires_at TIMESTAMPTZ
+  )`);
   await pool.query(`CREATE TABLE payments (
     id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
     provider TEXT NOT NULL DEFAULT 'razorpay', provider_receipt TEXT,
@@ -164,13 +180,96 @@ async function timeoutAndDelayedVisibility() {
   assert.equal(posts, 1);
 }
 
+
+async function stalePriceVerificationRoute() {
+  const port = 3221;
+  const accessKey = 'c'.repeat(64);
+  const keyId = 'rzp_test_route';
+  const keySecret = 'route-ci-only-secret';
+  const child = spawn(process.execPath, ['server.js'], {
+    env: {
+      ...process.env,
+      DATABASE_URL: process.env.PAYMENT_TEST_DATABASE_URL,
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      DEVMATE_ACCESS_KEY: accessKey,
+      RAZORPAY_KEY_ID: keyId,
+      RAZORPAY_KEY_SECRET: keySecret
+    },
+    stdio: 'ignore'
+  });
+
+  try {
+    let ready = false;
+    for (let i = 0; i < 80; i++) {
+      if (child.exitCode !== null) throw new Error('Payment verification test server exited during startup.');
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+        if (response.ok) { ready = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    assert.equal(ready, true, 'Payment verification test server did not become ready.');
+
+    const email = 'payment-route-' + crypto.randomUUID() + '@example.invalid';
+    const registered = await auth.register(pool, email, 'test-password-long-enough');
+    assert.equal(registered.status, 201);
+    const userId = registered.user.id;
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query(
+      'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,NOW()+INTERVAL \'1 day\')',
+      [userId, tokenHash]
+    );
+
+    const orderId = 'order_staleprice501';
+    const paymentId = 'pay_staleprice501';
+    const signature = crypto.createHmac('sha256', keySecret)
+      .update(orderId + '|' + paymentId).digest('hex');
+    await pool.query(
+      `INSERT INTO payments
+       (user_id,provider,provider_order_id,amount_paise,currency,status)
+       VALUES ($1,'razorpay',$2,39900,'INR','pending')`,
+      [userId, orderId]
+    );
+
+    const response = await fetch(`http://127.0.0.1:${port}/api/payments/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': `http://127.0.0.1:${port}`,
+        'Cookie': 'devmate_session=' + token
+      },
+      body: JSON.stringify({ orderId, paymentId, signature })
+    });
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(body.code, 'PAYMENT_ORDER_PRICE_CHANGED');
+    const payment = await pool.query(
+      'SELECT status,provider_payment_id FROM payments WHERE provider_order_id=$1',
+      [orderId]
+    );
+    assert.equal(payment.rows[0].status, 'pending');
+    assert.equal(payment.rows[0].provider_payment_id, null);
+    const subscriptions = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
+      [userId]
+    );
+    assert.equal(subscriptions.rows[0].count, 0);
+    console.log('PASS: stale-price verification route rejects before provider lookup and does not activate Pro.');
+  } finally {
+    if (child.exitCode === null) child.kill();
+  }
+}
+
 async function run() {
   try {
     await setup();
     await concurrentCreate();
     await recoveryRace();
     await timeoutAndDelayedVisibility();
-    console.log('PASS: independent PostgreSQL connections, concurrent order creation, recovery race, ambiguous timeout and delayed provider visibility.');
+    await stalePriceVerificationRoute();
+    console.log('PASS: PostgreSQL concurrency, recovery, delayed visibility and stale-price verification route tests.');
   } finally {
     await pool.end();
   }
