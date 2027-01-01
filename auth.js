@@ -512,6 +512,7 @@ async function revokeCliToken(pool, req) {
 }
 
 module.exports = {
+  smtpConfig,
   register,
   verifySmtpConfiguration,
   login,
