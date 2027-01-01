@@ -16,6 +16,7 @@ assert.throws(
   /effective PostgreSQL host must be a single loopback host/
 );
 assert.equal(isPrivateServerAddress('172.17.0.2'), true);
+assert.equal(isPrivateServerAddress('172.18.0.2/32'), true);
 assert.equal(isPrivateServerAddress('10.0.0.5'), true);
 assert.equal(isPrivateServerAddress('127.0.0.1'), true);
 assert.equal(isPrivateServerAddress('::1'), true);
