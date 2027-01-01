@@ -40,7 +40,10 @@ function buildDatabasePoolConfig(env = process.env) {
   }
   connectionString = parsed.toString();
 
-  const ssl = { rejectUnauthorized: true };
+  // Render's internal PostgreSQL endpoint uses a self-signed certificate.
+  // "require" keeps TLS encryption enabled while skipping certificate validation;
+  // verify-full and verify-ca continue to validate the certificate.
+  const ssl = { rejectUnauthorized: sslMode !== 'require' };
   if (env.PGSSLROOTCERT) {
     ssl.ca = fs.readFileSync(env.PGSSLROOTCERT, 'utf8');
   }
