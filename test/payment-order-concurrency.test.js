@@ -39,12 +39,18 @@ async function setup() {
   );
   const server = database.rows[0];
   const address = server?.address;
-  const isLocalTestServerAddress = address =>
-    address === '::1' ||
-    /^127(?:\\.\\d{1,3}){3}$/.test(address || '') ||
-    /^10(?:\\.\\d{1,3}){3}$/.test(address || '') ||
-    /^192\\.168(?:\\.\\d{1,3}){2}$/.test(address || '') ||
-    /^172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}$/.test(address || '');
+  const isLocalTestServerAddress = address => {
+        if (address === '::1') return true;
+        const octets = (address || '').split('.').map(Number);
+        if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) {
+          return false;
+        }
+        const [first, second] = octets;
+        return first === 127 ||
+          first === 10 ||
+          (first === 192 && second === 168) ||
+          (first === 172 && second >= 16 && second <= 31);
+      };
   if (
     !isLocalTestServerAddress(address) ||
     server?.name !== expectedDatabase ||
