@@ -144,7 +144,10 @@ jobs:
         env:
           PAYMENT_VERIFY_TEST_DATABASE_URL: postgres://devmate:devmate_ci_password@localhost:5432/devmate_payment_verify_tests
           PAYMENT_VERIFY_TEST_EXPECTED_DATABASE: devmate_payment_verify_tests
+          PAYMENT_VERIFY_TEST_ALLOW_SCHEMA: '1'
         run: node test/payment-verify-route.test.js
+      - name: Verify payment test database guard rejects host overrides
+        run: node test/payment-test-database-guard.test.js
 
   dependency-audit:
     name: Runtime dependency security audit
