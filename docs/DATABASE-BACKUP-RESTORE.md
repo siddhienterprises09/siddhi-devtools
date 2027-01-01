@@ -52,6 +52,12 @@ SELECT COUNT(*) FROM rate_limit_counters;
 
 Compare row counts with the backup-time record where available. Confirm expected tables, indexes, constraints, and schema version. Perform an application smoke test using a non-production application configuration and test accounts only.
 
+## Render proxy client-IP configuration
+
+The application reads a forwarded client address only when the deployment explicitly sets TRUSTED_PROXY_HOPS. Set it only after verifying the exact X-Forwarded-For chain produced by the deployed Render ingress. The value must be an integer from 1 to 5 and represents the trusted proxy addresses appended after the client address. The request header must contain exactly one client address plus that many proxy addresses; otherwise the application safely falls back to the TCP peer address.
+
+Do not guess this value. Verify the live ingress chain using an authorized test request and compare it with the service's observed socket peer. If the chain cannot be established reliably, leave TRUSTED_PROXY_HOPS unset; this prevents client-controlled IP spoofing but can cause requests to share the proxy's rate-limit bucket. Re-test login and API throttling after any ingress or hosting change.
+
 ## Rate-limit counter retention
 
 Rate-limit rows are operational counters, not customer records. Schedule a controlled maintenance task to delete rows older than 48 hours. Run in small batches to limit lock duration:
