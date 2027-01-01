@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 
 const databaseUrl = process.env.PAYMENT_VERIFY_TEST_DATABASE_URL;
@@ -38,11 +40,14 @@ async function waitForServer() {
 
 async function run() {
   try {
+    const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
+    await pool.query(schema);
     child = spawn(process.execPath, ['server.js'], {
       env: {
         ...process.env,
         NODE_ENV: 'test',
         DATABASE_URL: databaseUrl,
+        PGSSLMODE: 'disable',
         HOST: '127.0.0.1',
         PORT: String(port),
         DEVMATE_ACCESS_KEY: accessKey,
