@@ -78,16 +78,30 @@ jobs:
           psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_legacy"
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 \
             -c "CREATE TABLE users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, email_verified BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())" \
-            -c "CREATE TABLE payments (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, provider TEXT NOT NULL DEFAULT 'razorpay', provider_order_id TEXT UNIQUE, provider_payment_id TEXT UNIQUE, amount_paise BIGINT NOT NULL CHECK (amount_paise > 0), currency TEXT NOT NULL DEFAULT 'INR', status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
+            -c "CREATE TABLE payments (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, provider TEXT NOT NULL DEFAULT 'razorpay', provider_order_id TEXT UNIQUE, provider_payment_id TEXT UNIQUE, amount_paise BIGINT NOT NULL CHECK (amount_paise > 0), currency TEXT NOT NULL DEFAULT 'INR', status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())" \
+            -c "CREATE TABLE subscriptions (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, plan TEXT NOT NULL DEFAULT 'free' CONSTRAINT subscriptions_plan_check CHECK (plan IN ('free','pro')), status TEXT NOT NULL DEFAULT 'inactive' CHECK (status IN ('inactive','active','cancelled','expired')), legacy_marker INTEGER NOT NULL DEFAULT 0 CONSTRAINT subscriptions_legacy_marker_check CHECK (legacy_marker >= 0))"
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 \
             -c "INSERT INTO users (email,password_hash) VALUES ('preserve-user@example.invalid','legacy-hash')" \
             -c "INSERT INTO payments (user_id,provider_order_id,amount_paise,status) VALUES (1,'legacy-order-preserve',49900,'verified')"
+          psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO subscriptions (user_id,plan,status,legacy_marker) VALUES (1,'pro','active',7)"
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -f database/schema.sql
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -f database/schema.sql
           psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT column_name FROM information_schema.columns WHERE table_name='payments' AND column_name='provider_receipt'" | grep -qx provider_receipt
           psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='role'" | grep -qx role
           test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM users WHERE email='preserve-user@example.invalid' AND password_hash='legacy-hash'")" = "1"
           test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM payments WHERE provider_order_id='legacy-order-preserve' AND amount_paise=49900 AND status='verified'")" = "1"
+          test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM subscriptions WHERE user_id=1 AND plan='pro' AND status='active' AND legacy_marker=7")" = "1"
+          test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='subscriptions'::regclass AND conname IN ('subscriptions_plan_check','subscriptions_legacy_marker_check') AND contype='c'")" = "2"
+          if psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -c "UPDATE subscriptions SET plan='invalid' WHERE user_id=1"; then
+            echo "Unrelated subscription plan CHECK constraint was not preserved."
+            exit 1
+          fi
+          if psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -c "UPDATE subscriptions SET legacy_marker=-1 WHERE user_id=1"; then
+            echo "Unrelated subscription legacy-marker CHECK constraint was not preserved."
+            exit 1
+          fi
+          test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM subscriptions WHERE user_id=1 AND plan='pro' AND status='active' AND legacy_marker=7")" = "1"
       - name: Refuse duplicate historical payment receipts without changing data
         env:
           PGPASSWORD: devmate_ci_password
