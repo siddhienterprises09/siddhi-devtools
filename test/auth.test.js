@@ -47,6 +47,25 @@ async function run() {
   assert.equal(weakPassword.status, 400);
   assert.equal(connectCalls, 0);
   console.log('PASS: Registration rejects invalid email and weak password before DB access');
+  // Production must fail closed when email verification SMTP is unavailable.
+  const savedEnv = {};
+  for (const key of ['NODE_ENV', 'RENDER', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'APP_BASE_URL', 'SMTP_SECURE']) {
+    savedEnv[key] = process.env[key];
+    delete process.env[key];
+  }
+  process.env.NODE_ENV = 'production';
+  let productionDbCalls = 0;
+  const productionRegistration = await auth.register({
+    async connect() { productionDbCalls++; throw new Error('must not connect'); }
+  }, 'production@example.com', 'correct-horse-battery-staple');
+  assert.equal(productionRegistration.status, 503);
+  assert.equal(productionDbCalls, 0);
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  console.log('PASS: Production registration fails closed without SMTP verification configuration');
+
 
   const loginQueries = [];
   const pool = {
