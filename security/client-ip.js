@@ -13,16 +13,18 @@ function getClientIp(req, env = process.env) {
   const remote = req && req.socket && req.socket.remoteAddress || 'unknown';
   if (!env || env.RENDER !== 'true') return remote;
 
-  // Render documents X-Forwarded-For for client IPs. Walk from the right:
-  // trusted ingress proxies append their observed peer, while caller-supplied
-  // leftmost values must never override the address appended by the edge.
+  // Never trust a forwarded address unless the deployment explicitly declares
+  // its exact proxy-hop count. An unexpected chain fails closed to the socket
+  // peer rather than allowing a caller to choose an arbitrary rate-limit key.
+  const hops = Number(env.TRUSTED_PROXY_HOPS);
+  if (!Number.isInteger(hops) || hops < 1 || hops > 5) return remote;
+
   const forwarded = forwardedForHeader(req);
-  const addresses = forwarded.split(',');
-  for (let index = addresses.length - 1; index >= 0; index--) {
-    const candidate = addresses[index].trim();
-    if (net.isIP(candidate)) return candidate.toLowerCase();
-  }
-  return remote;
+  const addresses = forwarded.split(',').map(value => value.trim());
+  if (addresses.length !== hops + 1) return remote;
+
+  const client = addresses[0];
+  return net.isIP(client) ? client.toLowerCase() : remote;
 }
 
 module.exports = { getClientIp };
