@@ -15,7 +15,7 @@ if (parsedDatabase !== expectedDatabase || !/_tests?$/i.test(expectedDatabase)) 
 
 const pool = new Pool({ connectionString: databaseUrl, max: 3 });
 const port = 3239;
-const baseUrl = \`http://127.0.0.1:\${port}\`;
+const baseUrl = `http://127.0.0.1:${port}`;
 const keyId = 'rzp_test_route_ci';
 const keySecret = 'route-test-only-secret';
 const sessionToken = crypto.randomBytes(32).toString('hex');
@@ -54,7 +54,7 @@ async function run() {
 
     const user = await pool.query(
       "INSERT INTO users (email,password_hash) VALUES ($1,'test-hash') RETURNING id",
-      [\`payment-route-\${Date.now()}@example.invalid\`]
+      [`payment-route-${Date.now()}@example.invalid`]
     );
     const userId = user.rows[0].id;
     await pool.query(
@@ -66,8 +66,8 @@ async function run() {
     const signature = crypto.createHmac('sha256', keySecret)
       .update(orderId + '|' + paymentId).digest('hex');
     const inserted = await pool.query(
-      \`INSERT INTO payments (user_id,provider,provider_order_id,amount_paise,currency,status)
-       VALUES ($1,'razorpay',$2,19900,'INR','pending') RETURNING id\`,
+      `INSERT INTO payments (user_id,provider,provider_order_id,amount_paise,currency,status)
+       VALUES ($1,'razorpay',$2,19900,'INR','pending') RETURNING id`,
       [userId, orderId]
     );
 
