@@ -62,18 +62,17 @@ async function run() {
 
   let dbCalls = 0;
   const invalidPool = { async query() { dbCalls++; throw new Error('must not query'); } };
-  const noUser = await auth.createCliToken(invalidPool, null);
-  assert.fail('Expected missing user to reject');
+  await assert.rejects(
+    auth.createCliToken(invalidPool, null),
+    /Authenticated user is required/
+  );
+  assert.equal(dbCalls, 0);
+  console.log('PASS: Token creation requires an authenticated user before database access');
+
+  console.log('All CLI authentication tests passed.');
 }
 
-run().then(() => {
-  console.log('All CLI authentication tests passed.');
-}).catch(error => {
-  if (error && /Authenticated user is required/.test(error.message)) {
-    console.log('PASS: Token creation requires an authenticated user');
-    console.log('All CLI authentication tests passed.');
-    return;
-  }
+run().catch(error => {
   console.error('CLI AUTH TEST FAILED:', error);
   process.exitCode = 1;
 });
