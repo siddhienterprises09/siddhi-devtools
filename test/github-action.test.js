@@ -19,4 +19,15 @@ assert.match(action, /spawnSync\(process\.execPath/);
 assert.match(action, /timeout: 120000/);
 assert.doesNotMatch(action, /shell:\s*true/);
 
-console.log('GitHub Action metadata and safety checks passed.');
+
+const packageVersionPattern = /^(?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?|[A-Za-z][A-Za-z0-9._-]{0,49})$/;
+assert.ok(action.includes(packageVersionPattern.source), 'action must use the tested package-version pattern');
+assert.match(action, /package-version must be a valid npm version or a named dist-tag/);
+for (const accepted of ['latest', 'next', 'beta', 'v1', '1.2.3', '1.2.3-beta.1']) {
+  assert.equal(packageVersionPattern.test(accepted), true, accepted + ' should be accepted');
+}
+for (const rejected of ['', '1', '1.2', '../latest', '-beta', 'bad tag', '1.2.3+build']) {
+  assert.equal(packageVersionPattern.test(rejected), false, rejected + ' should be rejected');
+}
+
+console.log('GitHub Action metadata, safety, and package-version checks passed.');
