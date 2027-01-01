@@ -58,6 +58,7 @@ async function run() {
         HOST: '127.0.0.1',
         PORT: String(port),
         DEVMATE_ACCESS_KEY: accessKey,
+        RAZORPAY_MODE: 'test',
         RAZORPAY_KEY_ID: keyId,
         RAZORPAY_KEY_SECRET: keySecret,
         PAYMENT_VERIFY_MOCK_ORDER_ID: 'order_successfulverify001',
