@@ -79,10 +79,15 @@ jobs:
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 \
             -c "CREATE TABLE users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, email_verified BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())" \
             -c "CREATE TABLE payments (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, provider TEXT NOT NULL DEFAULT 'razorpay', provider_order_id TEXT UNIQUE, provider_payment_id TEXT UNIQUE, amount_paise BIGINT NOT NULL CHECK (amount_paise > 0), currency TEXT NOT NULL DEFAULT 'INR', status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
+          psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 \
+            -c "INSERT INTO users (email,password_hash) VALUES ('preserve-user@example.invalid','legacy-hash')" \
+            -c "INSERT INTO payments (user_id,provider_order_id,amount_paise,status) VALUES (1,'legacy-order-preserve',49900,'verified')"
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -f database/schema.sql
           psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -f database/schema.sql
           psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT column_name FROM information_schema.columns WHERE table_name='payments' AND column_name='provider_receipt'" | grep -qx provider_receipt
           psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='role'" | grep -qx role
+          test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM users WHERE email='preserve-user@example.invalid' AND password_hash='legacy-hash'")" = "1"
+          test "$(psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT COUNT(*) FROM payments WHERE provider_order_id='legacy-order-preserve' AND amount_paise=49900 AND status='verified'")" = "1"
       - name: Refuse duplicate historical payment receipts without changing data
         env:
           PGPASSWORD: devmate_ci_password
@@ -98,6 +103,44 @@ jobs:
             exit 1
           fi
           test "$(psql -h localhost -U devmate -d devmate_duplicates -Atc "SELECT COUNT(*) FROM payments WHERE provider_receipt='duplicate-receipt'")" = "2"
+
+  postgres-rate-limit:
+    name: PostgreSQL rate-limit concurrency and failure checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: devmate
+          POSTGRES_PASSWORD: devmate_ci_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devmate -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Create isolated disposable rate-limit database
+        env:
+          PGPASSWORD: devmate_ci_password
+        run: psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_rate_limit_tests"
+      - name: Exercise real PostgreSQL rate-limit concurrency and failures
+        env:
+          RATE_LIMIT_TEST_DATABASE_URL: postgres://devmate:devmate_ci_password@localhost:5432/devmate_rate_limit_tests
+          RATE_LIMIT_TEST_EXPECTED_DATABASE: devmate_rate_limit_tests
+          RATE_LIMIT_TEST_ALLOW_SCHEMA: '1'
+        run: node test/rate-limit-postgres.test.js
 
   postgres-payment-concurrency:
     name: PostgreSQL payment concurrency and recovery checks
