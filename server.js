@@ -300,6 +300,39 @@ function readBody(req, res) {
   });
 }
 
+function readRawBody(req, res) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let rejected = false;
+
+    req.on('data', chunk => {
+      size += chunk.length;
+
+      if (size > MAX_BODY) {
+        rejected = true;
+        send(res, 413, {
+          success: false,
+          error: 'Request body exceeds the allowed size.'
+        });
+        resolve(null);
+        req.pause();
+        return;
+      }
+
+      chunks.push(Buffer.from(chunk));
+    });
+
+    req.on('end', () => {
+      if (!rejected) resolve(Buffer.concat(chunks));
+    });
+
+    req.on('error', err => {
+      if (!rejected) reject(err);
+    });
+  });
+}
+
 function getLineInfo(log) {
   const patterns = [
     /(?:at\s+)?([A-Za-z0-9_./\\-]+\.(?:js|jsx|ts|tsx|json|gradle|java)):(\d+):(\d+)/i,
@@ -959,7 +992,7 @@ const server = http.createServer(async (req, res) => {
       return send(res,503,{success:false,error:'Payment webhook is not configured.'});
     }
 
-    const rawBody = await readBody(req,res);
+    const rawBody = await readRawBody(req,res);
     if (rawBody === null || res.writableEnded) return;
     const signature = req.headers['x-razorpay-signature'];
     const { verifyRazorpayWebhookSignature, activateCapturedPaymentFromWebhook } =
@@ -970,7 +1003,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     let event;
-    try { event = JSON.parse(rawBody); }
+    try { event = JSON.parse(rawBody.toString('utf8')); }
     catch { return send(res,400,{success:false,error:'Invalid webhook JSON.'}); }
 
     try {
