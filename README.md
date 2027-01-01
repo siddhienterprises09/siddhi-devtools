@@ -90,7 +90,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 Copy the generated value directly into the Render environment variable. Do not paste it into public issues, logs, screenshots, or chat messages.
 
-If PostgreSQL-backed accounts are intentionally enabled, configure **DATABASE_URL** as a protected Render environment variable. **ADMIN_EMAIL** is optional and automatically grants the admin role to an existing account whose email matches that value; set it only when you deliberately want that account to have administrator access. Do not put database credentials or admin account details in source files.
+**DATABASE_URL is required for every production/Render deployment.** The server deliberately refuses to start in production without PostgreSQL, and the health endpoint returns HTTP 503 if the configured database becomes unreachable. Configure it as a protected Render environment variable using a managed PostgreSQL instance with TLS verification. **DEVMATE_ACCESS_KEY is also required**; generate a new 64-character hexadecimal value as described above.
+
+**ADMIN_EMAIL** is optional and automatically grants the admin role to an existing account whose email matches that value; set it only when you deliberately want that account to have administrator access. Email verification requires SMTP configuration: **SMTP_HOST**, **SMTP_PORT**, **SMTP_USER**, **SMTP_PASS**, **SMTP_FROM**, and optionally **SMTP_SECURE** and **APP_BASE_URL**. Without SMTP configuration, registration does not require email verification. Do not put database credentials, SMTP credentials, access keys or admin account details in source files.
 
 Changing Render environment variables or deploying the service is an operational action and is not performed by these documentation instructions.
 
