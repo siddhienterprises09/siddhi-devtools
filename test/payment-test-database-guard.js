@@ -7,7 +7,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 function isPrivateServerAddress(address) {
   if (typeof address !== 'string' || net.isIP(address) === 0) return false;
-  const normalized = address.toLowerCase().replace(/^::ffff:/, '');
+  const normalized = address.toLowerCase().split('/')[0].replace(/^::ffff:/, '');
   const family = net.isIP(normalized);
   if (family === 4) {
     const octets = normalized.split('.').map(Number);
