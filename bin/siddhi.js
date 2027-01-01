@@ -174,7 +174,8 @@ Commands:
   siddhi login
   siddhi whoami
   siddhi logout
-  siddhi init <project-name>\n  siddhi create <name> [basic|express|professional]
+  siddhi init <project-name>
+  siddhi create <name> [basic|express|professional]
   siddhi install <package>
   siddhi uninstall <package>
   siddhi list
