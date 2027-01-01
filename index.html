@@ -1284,13 +1284,25 @@ $('buyProBtn').addEventListener('click', async () => {
     const pendingReceipt = sessionStorage.getItem('devmatePaymentRecoveryReceipt');
     if (pendingReceipt) {
       message.textContent = 'Recovering your previous payment order...';
-      order = await api('/api/payments/recover-order', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ receipt: pendingReceipt })
-      });
-    } else {
+      try {
+        order = await api('/api/payments/recover-order', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ receipt: pendingReceipt })
+        });
+      } catch (error) {
+        const permanentlyInvalid = [
+          'PAYMENT_RECOVERY_RECORD_NOT_FOUND',
+          'PAYMENT_ORDER_NOT_RECOVERABLE'
+        ].includes(error.data?.code);
+        if (!permanentlyInvalid) throw error;
+        sessionStorage.removeItem('devmatePaymentRecoveryReceipt');
+        message.textContent = 'The previous payment attempt is closed. Creating a fresh order...';
+      }
+    }
+
+    if (!order) {
       try {
         order = await api('/api/payments/create-order', {
           method: 'POST',
@@ -1346,10 +1358,16 @@ $('buyProBtn').addEventListener('click', async () => {
           });
 
           sessionStorage.removeItem('devmatePaymentRecoveryReceipt');
+        } catch (error) {
+          message.textContent = 'Verification pending: ' + error.message;
+          return;
+        }
+
+        try {
           await refreshAccount();
           message.textContent = 'Payment verified. Pro activated.';
         } catch (error) {
-          message.textContent = 'Verification pending: ' + error.message;
+          message.textContent = 'Payment verified. Account refresh pending: ' + error.message;
         }
       },
 
