@@ -8,12 +8,22 @@ const userId = 42;
 const keyId = 'rzp_test_key';
 
 function makePool(payment, onQuery) {
+  async function query(sql, params) {
+    if (onQuery) return onQuery(sql, params);
+    if (sql.includes('SELECT id,provider_order_id')) return { rows: payment ? [payment] : [] };
+    if (sql.includes('UPDATE payments SET provider_order_id')) return { rowCount: 1, rows: [] };
+    if (sql.includes('SELECT status,provider_order_id')) {
+      return { rows: payment ? [{ status: payment.status, provider_order_id: payment.provider_order_id }] : [] };
+    }
+    throw new Error('Unexpected query: ' + sql);
+  }
   return {
-    async query(sql, params) {
-      if (onQuery) return onQuery(sql, params);
-      if (sql.includes('SELECT id,provider_order_id')) return { rows: payment ? [payment] : [] };
-      if (sql.includes('UPDATE payments SET provider_order_id')) return { rowCount: 1, rows: [] };
-      throw new Error('Unexpected query: ' + sql);
+    query,
+    async connect() {
+      return {
+        query,
+        release() {}
+      };
     }
   };
 }
