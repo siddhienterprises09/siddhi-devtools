@@ -171,18 +171,38 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
         await client.query('ROLLBACK');
         return { status: 409, body: { success: false, error: 'Refund currency mismatch.' } };
       }
-      await client.query(
+      const refundInsert = await client.query(
         `INSERT INTO payment_refunds(refund_id,payment_id,amount_paise,currency,status)
          VALUES ($1,$2,$3,$4,'processed')
-         ON CONFLICT (refund_id) DO NOTHING`,
+         ON CONFLICT (refund_id) DO NOTHING
+         RETURNING refund_id,payment_id,amount_paise,currency,status`,
         [entity.id, row.id, Number(entity.amount), entity.currency]
       );
+      if (refundInsert.rowCount === 0) {
+        const existingRefund = await client.query(
+          `SELECT payment_id,amount_paise,currency,status
+           FROM payment_refunds WHERE refund_id=$1 FOR UPDATE`,
+          [entity.id]
+        );
+        const existing = existingRefund.rows[0];
+        if (!existing || String(existing.payment_id) !== String(row.id) ||
+            Number(existing.amount_paise) !== Number(entity.amount) ||
+            existing.currency !== entity.currency || existing.status !== 'processed') {
+          await client.query('ROLLBACK');
+          return { status: 409, body: { success: false, error: 'Refund ID is already associated with different payment data.' } };
+        }
+      }
       const totals = await client.query(
         `SELECT COALESCE(SUM(amount_paise),0) AS refunded_paise
          FROM payment_refunds WHERE payment_id=$1 AND status='processed'`,
         [row.id]
       );
-      const fullyRefunded = Number(totals.rows[0]?.refunded_paise || 0) >= Number(row.amount_paise);
+      const refundedTotal = Number(totals.rows[0]?.refunded_paise || 0);
+      if (!Number.isSafeInteger(refundedTotal) || refundedTotal > Number(row.amount_paise)) {
+        await client.query('ROLLBACK');
+        return { status: 409, body: { success: false, error: 'Cumulative refunds exceed the original payment amount; manual reconciliation is required.' } };
+      }
+      const fullyRefunded = refundedTotal === Number(row.amount_paise);
       if (fullyRefunded) {
         await client.query(`UPDATE payments SET status='refunded' WHERE id=$1`, [row.id]);
         await client.query(
@@ -200,13 +220,42 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
         : type === 'payment.dispute.action_required' ? 'action_required'
           : type === 'payment.dispute.won' ? 'won'
             : type === 'payment.dispute.lost' ? 'lost' : 'closed';
-    await client.query(
+    const existingDisputeResult = await client.query(
+      `SELECT payment_id,status FROM payment_disputes
+       WHERE dispute_id=$1 FOR UPDATE`,
+      [entity.id]
+    );
+    const existingDispute = existingDisputeResult.rows[0];
+    if (existingDispute && String(existingDispute.payment_id) !== String(row.id)) {
+      await client.query('ROLLBACK');
+      return { status: 409, body: { success: false, error: 'Dispute ID is already associated with another payment.' } };
+    }
+
+    // Provider retries or delayed deliveries must not regress a dispute after
+    // a terminal outcome. A later explicit win/loss may resolve a prior
+    // 'closed' state, but non-terminal events cannot overwrite any terminal
+    // state and conflicting win/loss outcomes cannot overwrite each other.
+    const terminal = new Set(['won', 'lost', 'closed']);
+    if (existingDispute && terminal.has(existingDispute.status) &&
+        (['open', 'under_review', 'action_required'].includes(disputeStatus) ||
+         (['won', 'lost'].includes(existingDispute.status) &&
+          disputeStatus !== existingDispute.status))) {
+      await client.query('COMMIT');
+      return { status: 200, body: { success: true, disputeStatus: existingDispute.status, staleEventIgnored: true } };
+    }
+
+    const disputeInsert = await client.query(
       `INSERT INTO payment_disputes(dispute_id,payment_id,status)
        VALUES ($1,$2,$3)
        ON CONFLICT (dispute_id) DO UPDATE SET status=EXCLUDED.status,updated_at=NOW()
-       WHERE payment_disputes.payment_id=EXCLUDED.payment_id`,
+       WHERE payment_disputes.payment_id=EXCLUDED.payment_id
+       RETURNING dispute_id`,
       [entity.id, row.id, disputeStatus]
     );
+    if (disputeInsert.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return { status: 409, body: { success: false, error: 'Dispute lifecycle record could not be safely associated.' } };
+    }
 
     if (['open', 'under_review', 'action_required'].includes(disputeStatus)) {
       await client.query(
