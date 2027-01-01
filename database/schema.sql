@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS payments (
     provider TEXT NOT NULL DEFAULT 'razorpay',
     provider_order_id TEXT UNIQUE,
     provider_payment_id TEXT UNIQUE,
-    provider_receipt TEXT UNIQUE,
+    provider_receipt TEXT,
     amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
     currency TEXT NOT NULL DEFAULT 'INR',
     status TEXT NOT NULL DEFAULT 'pending'
@@ -51,6 +51,13 @@ CREATE INDEX IF NOT EXISTS idx_subscriptions_user
 
 CREATE INDEX IF NOT EXISTS idx_payments_user
     ON payments(user_id);
+
+-- Safe additive migration for databases created before payment recovery.
+ALTER TABLE payments
+ADD COLUMN IF NOT EXISTS provider_receipt TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique
+    ON payments(provider_receipt);
 -- DevMate Admin Role (safe additive migration)
 ALTER TABLE users
 ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
