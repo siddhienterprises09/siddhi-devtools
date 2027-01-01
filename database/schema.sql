@@ -185,7 +185,7 @@ CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_payment
 
 -- Explicitly widen the status constraint on databases where the table
 -- already existed before failed/refunded cases were added. Preserve all rows.
-DO $
+DO $recon$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_constraint
@@ -206,7 +206,7 @@ BEGIN
       ADD CONSTRAINT payment_reconciliation_cases_payment_status_check
       CHECK (payment_status IN ('pending','verified','failed','refunded'));
   END IF;
-END $;
+END $recon$;
 
 CREATE TABLE IF NOT EXISTS payment_email_outbox (
   id BIGSERIAL PRIMARY KEY,
