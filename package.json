@@ -27,7 +27,8 @@
     "adm-zip": "^0.6.1",
     "eslint-scope": "^9.1.3",
     "espree": "^11.2.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "nodemailer": "^11.4.1"
   },
   "repository": {
     "type": "git",
