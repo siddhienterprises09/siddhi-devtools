@@ -22,10 +22,11 @@ const sessionToken = crypto.randomBytes(32).toString('hex');
 const tokenHash = crypto.createHash('sha256').update(sessionToken).digest('hex');
 const accessKey = 'c'.repeat(64);
 let child;
+let serverOutput = '';
 
 async function waitForServer() {
   for (let i = 0; i < 80; i++) {
-    if (child.exitCode !== null) throw new Error('Test server exited before becoming ready.');
+    if (child.exitCode !== null) throw new Error('Test server exited before becoming ready. Output: ' + serverOutput);
     try {
       const response = await fetch(baseUrl + '/api/health');
       if (response.ok) return;
@@ -48,8 +49,10 @@ async function run() {
         RAZORPAY_KEY_ID: keyId,
         RAZORPAY_KEY_SECRET: keySecret
       },
-      stdio: 'ignore'
+      stdio: ['ignore', 'pipe', 'pipe']
     });
+    child.stdout.on('data', chunk => { serverOutput += chunk.toString(); });
+    child.stderr.on('data', chunk => { serverOutput += chunk.toString(); });
     await waitForServer();
 
     const user = await pool.query(
