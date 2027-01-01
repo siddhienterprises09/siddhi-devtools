@@ -112,6 +112,85 @@ function makePool({ duplicate = false, alreadyVerified = false } = {}) {
   assert.ok(mismatchPool.calls.some(x => x.q === 'ROLLBACK'));
   assert.equal(mismatchPool.calls.some(x => x.q.startsWith('UPDATE payments SET status=')), false);
 
+  // Cumulative refunds must never exceed the captured payment amount.
+  function makeRefundPool(refundedTotal) {
+    const calls = [];
+    const client = {
+      async query(sql, params = []) {
+        const q = String(sql).replace(/\\s+/g, ' ').trim();
+        calls.push({ q, params });
+        if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(q)) return { rowCount: null, rows: [] };
+        if (q.startsWith('SELECT p.id,p.user_id FROM payments p')) {
+          return { rowCount: 1, rows: [{ id: '7', user_id: '9' }] };
+        }
+        if (q === 'SELECT id FROM users WHERE id=$1 FOR UPDATE') return { rowCount: 1, rows: [{ id: '9' }] };
+        if (q.startsWith('SELECT p.id,p.user_id,p.amount_paise')) {
+          return { rowCount: 1, rows: [{
+            id: '7', user_id: '9', amount_paise: 49900, currency: 'INR',
+            status: 'verified', provider_payment_id: 'pay_123abc',
+            provider_order_id: 'order_123abc', email: 'buyer@example.test'
+          }] };
+        }
+        if (q.includes('INSERT INTO payment_refunds')) return { rowCount: 1, rows: [{ refund_id: 'rfnd_123abc' }] };
+        if (q.includes('SELECT COALESCE(SUM(amount_paise),0) AS refunded_paise')) {
+          return { rowCount: 1, rows: [{ refunded_paise: String(refundedTotal) }] };
+        }
+        if (q.startsWith("UPDATE payments SET status='refunded'")) return { rowCount: 1, rows: [] };
+        if (q.startsWith('UPDATE subscriptions SET status=') && q.includes("status='cancelled'")) {
+          return { rowCount: 1, rows: [] };
+        }
+        throw new Error('Unexpected refund test SQL: ' + q);
+      },
+      release() {}
+    };
+    return { calls, pool: { async connect() { return client; } } };
+  }
+
+  async function sendRefund(pool, amount, eventId) {
+    const refundEvent = {
+      event: 'refund.processed',
+      payload: { refund: { entity: {
+        id: 'rfnd_123abc', payment_id: 'pay_123abc',
+        amount, currency: 'INR', status: 'processed'
+      } } }
+    };
+    const body = Buffer.from(JSON.stringify(refundEvent));
+    const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
+    return handleRazorpayWebhook({
+      pool, rawBody: body, signature: sig, secret, eventId
+    });
+  }
+
+  const excessiveRefundPool = makeRefundPool(50000);
+  const excessiveRefund = await sendRefund(excessiveRefundPool.pool, 50000, 'evt_refund_excess');
+  assert.equal(excessiveRefund.status, 409);
+  assert.ok(excessiveRefundPool.calls.some(x => x.q === 'ROLLBACK'));
+  assert.equal(excessiveRefundPool.calls.some(x => x.q.startsWith("UPDATE payments SET status='refunded'")), false);
+
+  const fullRefundPool = makeRefundPool(49900);
+  const fullRefund = await sendRefund(fullRefundPool.pool, 49900, 'evt_refund_full');
+  assert.equal(fullRefund.status, 200);
+  assert.equal(fullRefund.body.fullyRefunded, true);
+  assert.ok(fullRefundPool.calls.some(x => x.q.startsWith("UPDATE payments SET status='refunded'")));
+  console.log('PASS: Refund lifecycle rejects cumulative over-refunds and marks exact full refunds');
+
+  // Malformed lifecycle identifiers are rejected before any database connection.
+  let malformedConnects = 0;
+  const malformedPool = { async connect() { malformedConnects++; throw new Error('must not connect'); } };
+  const malformedDisputeEvent = {
+    event: 'payment.dispute.created',
+    payload: { dispute: { entity: { id: 'invalid', payment_id: 'pay_123abc' } } }
+  };
+  const malformedDisputeBody = Buffer.from(JSON.stringify(malformedDisputeEvent));
+  const malformedDisputeSig = crypto.createHmac('sha256', secret).update(malformedDisputeBody).digest('hex');
+  const malformedDispute = await handleRazorpayWebhook({
+    pool: malformedPool, rawBody: malformedDisputeBody,
+    signature: malformedDisputeSig, secret, eventId: 'evt_bad_dispute'
+  });
+  assert.equal(malformedDispute.status, 400);
+  assert.equal(malformedConnects, 0);
+  console.log('PASS: Malformed dispute identifiers are rejected before database access');
+
   console.log('Payment webhook signature, duplicate-event and activation tests passed.');
 })().catch(error => {
   console.error(error);
