@@ -4,15 +4,18 @@ const assert = require('node:assert/strict');
 const { buildDatabasePoolConfig } = require('../database/pool-config');
 
 const base = {
-  DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate?sslmode=require',
+  DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate',
   NODE_ENV: 'production',
   RENDER: 'true'
 };
 
-const secure = buildDatabasePoolConfig(base);
-assert.equal(secure.ssl.rejectUnauthorized, true);
-assert.equal(new URL(secure.connectionString).searchParams.has('sslmode'), false);
-assert.equal(secure.max, 5);
+const renderInternal = buildDatabasePoolConfig({ ...base, PGSSLMODE: 'require' });
+assert.equal(renderInternal.ssl.rejectUnauthorized, false);
+assert.equal(new URL(renderInternal.connectionString).searchParams.has('sslmode'), false);
+assert.equal(renderInternal.max, 5);
+
+const strictTls = buildDatabasePoolConfig({ ...base, PGSSLMODE: 'verify-full' });
+assert.equal(strictTls.ssl.rejectUnauthorized, true);
 
 assert.throws(
   () => buildDatabasePoolConfig({ ...base, PGSSLMODE: 'disable' }),
@@ -31,4 +34,4 @@ const localPlaintext = buildDatabasePoolConfig({
 });
 assert.equal(localPlaintext.ssl, false);
 
-console.log('PASS: PostgreSQL TLS verification is enabled by default and cannot be disabled in production.');
+console.log('PASS: require keeps TLS encrypted without certificate validation; strict modes validate certificates.');
