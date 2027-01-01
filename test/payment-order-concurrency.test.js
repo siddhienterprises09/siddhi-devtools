@@ -26,16 +26,35 @@ async function setup() {
 }
 
 async function concurrentCreate() {
-  const started = deferred();
-  const releasePost = deferred();
+  const firstPostStarted = deferred();
+  const releaseProviderVisibility = deferred();
+  const bothTransactionsEntered = deferred();
+  let lockAttempts = 0;
   let posts = 0;
+  const observedPool = {
+    query: pool.query.bind(pool),
+    async connect() {
+      const client = await pool.connect();
+      return {
+        query(sql, ...args) {
+          if (String(sql).includes('pg_advisory_xact_lock')) {
+            lockAttempts++;
+            if (lockAttempts === 2) bothTransactionsEntered.resolve();
+          }
+          return client.query(sql, ...args);
+        },
+        release() { client.release(); }
+      };
+    }
+  };
+
   const first = createPaymentOrder({
-    pool, userId: 501, keyId, keySecret,
+    pool: observedPool, userId: 501, keyId, keySecret,
     fetchImpl: async (url, options) => {
       assert.equal(url, 'https://api.razorpay.com/v1/orders');
       posts++;
-      started.resolve();
-      await releasePost.promise;
+      firstPostStarted.resolve();
+      await releaseProviderVisibility.promise;
       const payload = JSON.parse(options.body);
       return { ok: true, status: 200, json: async () => ({
         id: 'order_concurrent501', receipt: payload.receipt, amount: payload.amount,
@@ -43,20 +62,33 @@ async function concurrentCreate() {
       }) };
     }
   });
-  await started.promise;
-  const second = await createPaymentOrder({
-    pool, userId: 501, keyId, keySecret,
+
+  const second = createPaymentOrder({
+    pool: observedPool, userId: 501, keyId, keySecret,
     fetchImpl: async url => {
       assert.match(url, /\/orders\?/);
-      return { ok: true, status: 200, json: async () => ({ items: [] }) };
+      await releaseProviderVisibility.promise;
+      const row = await pool.query(
+        'SELECT provider_receipt FROM payments WHERE user_id=501 AND status=\'pending\' LIMIT 1'
+      );
+      const receipt = row.rows[0]?.provider_receipt;
+      return { ok: true, status: 200, json: async () => ({ items: [{
+        id: 'order_concurrent501', receipt, amount: 49900, currency: 'INR',
+        notes: { user_id: '501' }
+      }] }) };
     }
   });
-  assert.equal(second.status, 404);
-  releasePost.resolve();
-  assert.equal((await first).status, 200);
+
+  await Promise.all([firstPostStarted.promise, bothTransactionsEntered.promise]);
+  releaseProviderVisibility.resolve();
+  const results = await Promise.all([first, second]);
+  assert.deepEqual(results.map(result => result.status), [200, 200]);
   assert.equal(posts, 1);
+  assert.equal(results[0].body.orderId, 'order_concurrent501');
+  assert.equal(results[1].body.orderId, 'order_concurrent501');
   const rows = await pool.query('SELECT * FROM payments WHERE user_id=501');
   assert.equal(rows.rowCount, 1);
+  assert.equal(lockAttempts, 2);
 }
 
 async function recoveryRace() {
