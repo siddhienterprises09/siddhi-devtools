@@ -12,6 +12,7 @@ assert.match(metadata, /using: node24/);
 assert.match(metadata, /error-text:/);
 assert.match(metadata, /log-file:/);
 assert.match(metadata, /package-version:/);
+assert.doesNotMatch(metadata, /value:\s*\$\{\{\s*steps\./);
 assert.match(action, /Provide exactly one of error-text or log-file/);
 assert.match(action, /log-file must point to a file inside GITHUB_WORKSPACE/);
 assert.match(action, /spawnSync\(process\.execPath/);
