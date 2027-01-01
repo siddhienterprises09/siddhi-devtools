@@ -26,6 +26,7 @@ for (const accepted of [
   'next',
   'beta',
   'release_candidate',
+  'release-candidate',
   '1.2.3',
   '1.2.3-beta.1',
   '1.2.3+build.7'
