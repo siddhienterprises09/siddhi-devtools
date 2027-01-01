@@ -9,6 +9,7 @@ const keyId = 'rzp_test_key';
 
 function makePool(payment, onQuery) {
   async function query(sql, params) {
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
     if (onQuery) return onQuery(sql, params);
     if (sql.includes('SELECT id,provider_order_id')) return { rows: payment ? [payment] : [] };
     if (sql.includes('UPDATE payments SET provider_order_id')) return { rowCount: 1, rows: [] };
