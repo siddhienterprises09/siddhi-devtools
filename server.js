@@ -12,7 +12,7 @@ const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
 const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
-const { hasActiveProSubscription } = require('./security/subscription-access');
+const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder } = require('./payments/order-service');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
@@ -1148,12 +1148,15 @@ const server = http.createServer(async (req, res) => {
         }
 
         const result = await dbPool.query(
-          'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+          `SELECT plan, status, starts_at, expires_at
+           FROM subscriptions
+           WHERE user_id = $1 AND plan = 'pro' AND status = 'active'
+           ORDER BY expires_at DESC, id DESC`,
           [user.id]
         );
 
-        const row = result.rows[0] || null;
-        const validPro = hasActiveProSubscription(row);
+        const row = findActiveProSubscription(result.rows);
+        const validPro = Boolean(row);
 
         return send(res, 200, {
           success: true,
@@ -1665,12 +1668,14 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
             }
 
             const accessResult = await dbPool.query(
-              'SELECT plan, status, starts_at, expires_at FROM subscriptions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1',
+              `SELECT plan, status, starts_at, expires_at
+               FROM subscriptions
+               WHERE user_id = $1 AND plan = 'pro' AND status = 'active'
+               ORDER BY expires_at DESC, id DESC`,
               [accessUser.id]
             );
 
-            const accessRow = accessResult.rows[0] || null;
-            const hasActivePro = hasActiveProSubscription(accessRow);
+            const hasActivePro = Boolean(findActiveProSubscription(accessResult.rows));
 
             if (!hasActivePro) {
               return send(res, 403, {
