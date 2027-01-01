@@ -46,7 +46,6 @@ async function run() {
       env: {
         ...process.env,
         NODE_ENV: 'test',
-        PGSSLMODE: 'disable',
         DATABASE_URL: databaseUrl,
         PGSSLMODE: 'disable',
         HOST: '127.0.0.1',
