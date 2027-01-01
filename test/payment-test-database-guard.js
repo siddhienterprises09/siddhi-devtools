@@ -74,7 +74,7 @@ async function assertPaymentTestDatabase({
     Number(server?.port) !== 5432 ||
     server?.role !== 'devmate'
   ) {
-    throw new Error('Refusing ' + label + ': connected PostgreSQL server address, database, port, and dedicated role must match the disposable test environment.');
+    throw new Error('Refusing ' + label + ': connected PostgreSQL metadata mismatch. ' + JSON.stringify({ database: server?.name, address: server?.address, port: server?.port, role: server?.role }));
   }
   return server;
 }
