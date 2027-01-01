@@ -11,22 +11,14 @@ const result = spawnSync(npmCommand, ["pack", "--dry-run", "--json"], {
   timeout: 120000
 });
 
-assert.equal(
-  result.error,
-  undefined,
-  \`Unable to run npm pack --dry-run: \${result.error ? result.error.message : ""}\`
-);
-assert.equal(
-  result.status,
-  0,
-  \`npm pack --dry-run failed.\\nstdout:\\n\${result.stdout}\\nstderr:\\n\${result.stderr}\`
-);
+assert.ifError(result.error);
+assert.equal(result.status, 0, "npm pack --dry-run failed:\n" + result.stdout + "\n" + result.stderr);
 
 let pack;
 try {
   pack = JSON.parse(result.stdout);
 } catch (error) {
-  throw new Error(\`npm pack did not return valid JSON: \${error.message}\\n\${result.stdout}\`);
+  throw new Error("npm pack did not return valid JSON: " + error.message + "\n" + result.stdout);
 }
 
 assert.ok(Array.isArray(pack) && pack.length === 1, "Expected exactly one npm package result.");
@@ -52,7 +44,7 @@ const required = [
 ];
 
 const missing = required.filter((file) => !paths.has(file));
-assert.deepEqual(missing, [], \`Required package files are missing: \${missing.join(", ")}\`);
+assert.deepEqual(missing, [], "Required package files are missing: " + missing.join(", "));
 
 const forbidden = files
   .map((file) => file.path.replace(/\\/g, "/"))
@@ -63,6 +55,6 @@ const forbidden = files
     /\.(?:bak|backup|tmp|zip|txt|security-backup)$/i.test(file)
   );
 
-assert.deepEqual(forbidden, [], \`Forbidden files found in package: \${forbidden.join(", ")}\`);
+assert.deepEqual(forbidden, [], "Forbidden files found in package: " + forbidden.join(", "));
 
-console.log(\`PASS: npm package contains \${files.length} files; required files are present and excluded files are absent.\`);
+console.log("PASS: npm package contains " + files.length + " files; required files are present and excluded files are absent.");
