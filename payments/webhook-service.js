@@ -128,8 +128,15 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
           await client.query('ROLLBACK');
           return { status: 409, body: { success: false, error: 'Order already used by another payment.' } };
         }
+        // Backfill any missing activation email outbox row for browser-first
+        // verification. Both writes are idempotent and stay in this transaction.
+        await queueProActivation(client, {
+          userId: row.user_id,
+          paymentId: row.id,
+          email: row.email
+        });
         await client.query('COMMIT');
-        return { status: 200, body: { success: true, alreadyVerified: true } };
+        return { status: 200, body: { success: true, alreadyVerified: true, emailQueued: true } };
       }
       if (row.status !== 'pending') {
         await client.query('ROLLBACK');
