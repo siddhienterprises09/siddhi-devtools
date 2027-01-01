@@ -29,7 +29,7 @@ assert.match(statusMigration, /conname = 'subscriptions_status_check'/,
   'status migration must target only the known legacy constraint');
 assert.doesNotMatch(statusMigration, /FOR\s+constraint_row\s+IN|pg_get_constraintdef\(oid\)\s+ILIKE\s+'%status%'/i,
   'status migration must not drop unrelated subscription CHECK constraints');
-assert.match(statusMigration, /^DO\\s+\\$\\$[\\s\\S]*?BEGIN[\\s\\S]*?END\\s+\\$\\$;\\s*$/,
+assert.match(statusMigration, /^DO\s+\$\$[\s\S]*?BEGIN[\s\S]*?END\s+\$\$;\s*$/,
   'final status migration must use valid PostgreSQL dollar-quoted DO block delimiters');
 assert.match(statusMigration, /DROP CONSTRAINT subscriptions_status_check/,
   'status migration may drop only the known legacy status constraint');
@@ -37,7 +37,7 @@ assert.match(statusMigration, /ADD CONSTRAINT subscriptions_status_check/,
   'status migration must recreate the supported status constraint');
 assert.match(statusMigration, /NOT ILIKE '%suspended%'/,
   'status migration should preserve an already-updated status constraint');
-assert.doesNotMatch(statusMigration, /DROP CONSTRAINT\\s+(?!subscriptions_status_check)/i,
+assert.doesNotMatch(statusMigration, /DROP CONSTRAINT\s+(?!subscriptions_status_check)/i,
   'status migration must preserve unrelated subscription constraints');
 
 console.log('PASS: payment receipt and refund/dispute schema guards are present.');
