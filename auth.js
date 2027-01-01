@@ -72,6 +72,21 @@ function createMailer(config) {
   });
 }
 
+async function verifySmtpConfiguration() {
+  const config = smtpConfig();
+  if (!config) return false;
+
+  const transporter = createMailer(config);
+  try {
+    await transporter.verify();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    transporter.close();
+  }
+}
+
 async function sendVerificationEmail(email, token) {
   const config = smtpConfig();
   if (!config) return false;
@@ -205,9 +220,10 @@ async function register(pool, email, password) {
   const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
   const verificationRequired = Boolean(smtpConfig());
 
-  // Production accounts must never be created without a working verification
-  // configuration. Development may continue to use unverified local accounts.
-  if (production && !verificationRequired) {
+  // Production accounts must never be created unless SMTP configuration is
+  // structurally valid and the server accepts a connection/authentication check.
+  // Development may continue to use unverified local accounts.
+  if (production && (!verificationRequired || !(await verifySmtpConfiguration()))) {
     return {
       status: 503,
       error: 'Email verification is temporarily unavailable. Please try again later.'
@@ -497,6 +513,7 @@ async function revokeCliToken(pool, req) {
 
 module.exports = {
   register,
+  verifySmtpConfiguration,
   login,
   currentUser,
   logout,
