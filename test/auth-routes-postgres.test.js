@@ -5,17 +5,13 @@ const { spawn } = require('node:child_process');
 const { Pool } = require('pg');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertIsolatedTestDatabase } = require('./postgres-test-database-guard');
 
 const databaseUrl = process.env.AUTH_ROUTE_TEST_DATABASE_URL;
 const expectedDatabase = 'devmate_auth_route_tests';
 if (process.env.AUTH_ROUTE_TEST_ALLOW_SCHEMA !== '1' || !databaseUrl ||
     process.env.AUTH_ROUTE_TEST_EXPECTED_DATABASE !== expectedDatabase) {
   throw new Error('Refusing auth route tests without explicit isolated database guard.');
-}
-const parsed = new URL(databaseUrl);
-if (decodeURIComponent(parsed.pathname.slice(1)) !== expectedDatabase ||
-    !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) {
-  throw new Error('Auth route tests may only use the named local disposable database.');
 }
 
 const pool = new Pool({ connectionString: databaseUrl });
@@ -92,6 +88,7 @@ async function checkRoute({ route, body, allowedCount, expectedStatus, label, bo
 
 async function run() {
   try {
+    await assertIsolatedTestDatabase({ pool, connectionString: databaseUrl, expectedDatabase, allowSchema: process.env.AUTH_ROUTE_TEST_ALLOW_SCHEMA, label: 'authentication HTTP integration test' });
     await pool.query(fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8'));
     await checkRoute({
       route: '/api/auth/register',
