@@ -196,7 +196,7 @@ CREATE TABLE IF NOT EXISTS payment_refunds (
 CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment
   ON payment_refunds(payment_id, status);
 
-DO $
+DO $ 
 BEGIN
   -- The original inline status CHECK is named subscriptions_status_check.
   -- Replace only that known legacy constraint; preserve every unrelated CHECK.
