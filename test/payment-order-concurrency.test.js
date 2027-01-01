@@ -24,8 +24,7 @@ async function setup() {
   }
   const databaseUrl = new URL(process.env.PAYMENT_TEST_DATABASE_URL);
   const allowedHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
-  // node-postgres accepts a ?host= override which takes precedence over the
-  // hostname in the URL. Reject overrides and verify the connected server too.
+  // Reject node-postgres host overrides and verify the effective server.
   if (
     !allowedHosts.has(databaseUrl.hostname) ||
     databaseUrl.searchParams.has('host') ||
@@ -48,7 +47,7 @@ async function setup() {
     Number(server?.port) !== 5432 ||
     server?.role !== 'devmate'
   ) {
-    throw new Error('Refusing to drop payments table: the connected PostgreSQL server must be loopback, database must be disposable, and port and dedicated CI role must match.');
+    throw new Error('Refusing to drop payments table: connected PostgreSQL server must be loopback, disposable, port 5432, and role devmate.');
   }
   await pool.query('DROP TABLE IF EXISTS payments');
   await pool.query(`CREATE TABLE IF NOT EXISTS users (
