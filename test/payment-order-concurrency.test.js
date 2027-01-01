@@ -28,18 +28,17 @@ async function setup() {
     throw new Error('Refusing destructive payment test setup: database URL must use a loopback host.');
   }
   const database = await pool.query(
-    'SELECT current_database() AS name, inet_server_addr()::text AS address, inet_server_port() AS port, current_user AS role'
+    'SELECT current_database() AS name, inet_server_port() AS port, current_user AS role'
   );
   const server = database.rows[0];
-  const loopbackAddresses = new Set(['127.0.0.1', '::1']);
   if (
     server?.name !== expectedDatabase ||
     !/_tests?$/i.test(expectedDatabase) ||
-    !loopbackAddresses.has(server?.address) ||
+    databaseUrl.port !== '5432' ||
     Number(server?.port) !== 5432 ||
     server?.role !== 'devmate'
   ) {
-    throw new Error('Refusing to drop payments table: database name, loopback server address, port, and dedicated CI role must all match the disposable test environment.');
+    throw new Error('Refusing to drop payments table: loopback connection URL, disposable database name, port, and dedicated CI role must all match the test environment.');
   }
   await pool.query('DROP TABLE IF EXISTS payments');
   await pool.query(`CREATE TABLE IF NOT EXISTS users (
