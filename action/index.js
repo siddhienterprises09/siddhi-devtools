@@ -33,8 +33,8 @@ function main() {
     return;
   }
 
-  if (!/^(latest|[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$/.test(version)) {
-    fail('package-version must be latest or a valid numeric npm version.');
+  if (!/^(?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?|[A-Za-z][A-Za-z0-9._-]{0,49})$/.test(version)) {
+    fail('package-version must be a valid npm version or a named dist-tag (letters, numbers, dot, underscore, hyphen).');
     return;
   }
 
