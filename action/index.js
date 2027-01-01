@@ -1,0 +1,100 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+function writeOutput(name, value) {
+  const outputFile = process.env.GITHUB_OUTPUT;
+  if (!outputFile) return;
+  const delimiter = 'DEVMATE_' + Math.random().toString(16).slice(2);
+  fs.appendFileSync(
+    outputFile,
+    name + '<<' + delimiter + '\n' + String(value) + '\n' + delimiter + '\n',
+    { encoding: 'utf8', mode: 0o600 }
+  );
+}
+
+function fail(message) {
+  console.error('DevMate Action: ' + message);
+  process.exitCode = 1;
+}
+
+function main() {
+  const errorText = process.env.INPUT_ERROR_TEXT || '';
+  const logFile = process.env.INPUT_LOG_FILE || '';
+  const version = process.env.INPUT_PACKAGE_VERSION || 'latest';
+
+  if ((!errorText && !logFile) || (errorText && logFile)) {
+    fail('Provide exactly one of error-text or log-file.');
+    return;
+  }
+
+  if (!/^(latest|[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$/.test(version)) {
+    fail('package-version must be latest or a valid numeric npm version.');
+    return;
+  }
+
+  const workspace = process.env.GITHUB_WORKSPACE || process.cwd();
+  const args = [
+    'exec',
+    '--yes',
+    '--package=siddhi-devtools@' + version,
+    '--',
+    'siddhi',
+    'doctor'
+  ];
+
+  if (errorText) {
+    args.push('--text', errorText);
+  } else {
+    const resolvedLog = path.resolve(workspace, logFile);
+    const relative = path.relative(workspace, resolvedLog);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+      fail('log-file must point to a file inside GITHUB_WORKSPACE.');
+      return;
+    }
+    if (!fs.existsSync(resolvedLog) || !fs.statSync(resolvedLog).isFile()) {
+      fail('The requested log-file does not exist or is not a regular file.');
+      return;
+    }
+    args.push(resolvedLog);
+  }
+
+  const npmCli = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
+    'npm',
+    'bin',
+    'npm-cli.js'
+  );
+
+  if (!fs.existsSync(npmCli)) {
+    fail('Could not locate the npm CLI bundled with the runner Node.js installation.');
+    return;
+  }
+
+  const result = spawnSync(process.execPath, [npmCli, ...args], {
+    cwd: workspace,
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 2 * 1024 * 1024,
+    windowsHide: true
+  });
+
+  if (result.error) {
+    fail('Could not run npm: ' + result.error.message);
+    return;
+  }
+
+  const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+  if (output) console.log(output);
+  if (result.status !== 0) {
+    fail('DevMate diagnosis command failed with exit code ' + String(result.status));
+    return;
+  }
+
+  writeOutput('diagnosis', output || 'DevMate completed without diagnostic output.');
+}
+
+main();
