@@ -107,7 +107,7 @@ async function run() {
           if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
           if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
           if (sql.includes('SELECT id,provider_receipt')) {
-            return { rows: [{ id: 77, provider_receipt: pendingReceipt }] };
+            return { rows: [{ id: 77, provider_receipt: pendingReceipt, amount_paise: 49900, currency: 'INR' }] };
           }
           if (sql.includes('INSERT INTO payments')) {
             insertedRecords++;
