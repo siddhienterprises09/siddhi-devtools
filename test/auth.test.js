@@ -111,6 +111,97 @@ async function run() {
   assert.equal(failedLookups, 10);
   console.log('PASS: Login attempts are limited after ten failed attempts per process window');
 
+
+  // Email verification: valid tokens are hashed before lookup, consumed once,
+  // and update the account inside a transaction.
+  const crypto = require('node:crypto');
+  const verificationToken = 'a'.repeat(64);
+  const expectedTokenHash = crypto.createHash('sha256').update(verificationToken).digest('hex');
+  const verificationQueries = [];
+  const verificationClient = {
+    async query(sql, values = []) {
+      verificationQueries.push({ sql, values });
+      if (sql.includes('SELECT id, user_id FROM email_verification_tokens')) {
+        return { rows: [{ id: '9', user_id: '41' }] };
+      }
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const verificationPool = { async connect() { return verificationClient; } };
+  const verified = await auth.verifyEmail(verificationPool, verificationToken);
+  assert.equal(verified.status, 200);
+  const tokenLookup = verificationQueries.find(item =>
+    item.sql.includes('SELECT id, user_id FROM email_verification_tokens')
+  );
+  assert.equal(tokenLookup.values[0], expectedTokenHash);
+  assert.ok(verificationQueries.some(item =>
+    item.sql.includes('UPDATE users SET email_verified = TRUE')
+  ));
+  assert.ok(verificationQueries.some(item =>
+    item.sql.includes('DELETE FROM email_verification_tokens WHERE user_id = $1')
+  ));
+  assert.ok(verificationQueries.some(item => item.sql === 'COMMIT'));
+  console.log('PASS: Email verification hashes the token, verifies the account and consumes the token');
+
+  let invalidTokenDbCalls = 0;
+  const noDbPool = { async connect() { invalidTokenDbCalls++; throw new Error('must not connect'); } };
+  const malformedToken = await auth.verifyEmail(noDbPool, 'not-a-token');
+  assert.equal(malformedToken.status, 400);
+  assert.equal(invalidTokenDbCalls, 0);
+  console.log('PASS: Malformed verification tokens are rejected before database access');
+
+  const expiredQueries = [];
+  const expiredClient = {
+    async query(sql, values = []) {
+      expiredQueries.push({ sql, values });
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const expired = await auth.verifyEmail(
+    { async connect() { return expiredClient; } },
+    'b'.repeat(64)
+  );
+  assert.equal(expired.status, 400);
+  assert.ok(expiredQueries.some(item =>
+    item.sql.includes('expires_at > NOW()')
+  ));
+  assert.ok(expiredQueries.some(item => item.sql === 'ROLLBACK'));
+  console.log('PASS: Expired or unknown verification tokens are rejected and rolled back');
+
+  const unverifiedLoginPool = {
+    async query(sql) {
+      if (sql.includes('SELECT id, email, password_hash')) {
+        return { rows: [{
+          id: '41',
+          email: 'tester@example.com',
+          password_hash: storedPasswordHash,
+          email_verified: false,
+          verification_required: true
+        }] };
+      }
+      throw new Error('Unverified login must not create a session');
+    }
+  };
+  const unverifiedLogin = await auth.login(
+    unverifiedLoginPool,
+    { socket: { remoteAddress: 'auth-test-unverified-login' }, headers: {} },
+    { setHeader() { throw new Error('Unverified login must not set a cookie'); } },
+    'tester@example.com',
+    'correct-horse-battery-staple'
+  );
+  assert.equal(unverifiedLogin.status, 403);
+  assert.equal(unverifiedLogin.verificationRequired, true);
+  console.log('PASS: Login is blocked until required email verification is complete');
+
+  const unknownResend = await auth.resendVerification({
+    async query() { return { rows: [] }; }
+  }, 'unknown@example.com');
+  assert.equal(unknownResend.status, 200);
+  assert.match(unknownResend.message, /If verification is required/);
+  console.log('PASS: Resend response does not disclose whether an account exists');
+
   console.log('All DevMate authentication tests passed.');
 }
 
