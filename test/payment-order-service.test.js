@@ -239,6 +239,55 @@ async function run() {
   assert.equal(recoveryPersistenceFailure.body.code, 'PAYMENT_RECOVERY_PERSISTENCE_UNAVAILABLE');
   assert.equal(recoveryPersistenceFailure.body.receipt, receipt);
 
+  // Ambiguous provider HTTP responses must preserve the pending receipt.
+  async function createResponseCase(status) {
+    let paymentStatus = 'pending';
+    let savedReceipt;
+    const createPool = {
+      async connect() {
+        return {
+          async query(sql, params) {
+            if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+            if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+            if (sql.includes('SELECT id,provider_receipt')) return { rows: [] };
+            if (sql.includes('INSERT INTO payments')) {
+              savedReceipt = params[1];
+              return { rows: [{ id: 901 }] };
+            }
+            throw new Error('Unexpected create transaction query: ' + sql);
+          },
+          release() {}
+        };
+      },
+      async query(sql) {
+        if (sql.includes("UPDATE payments SET status='failed'")) {
+          paymentStatus = 'failed';
+          return { rowCount: 1 };
+        }
+        throw new Error('Unexpected create pool query: ' + sql);
+      }
+    };
+    const result = await createPaymentOrder({
+      pool: createPool, userId: 901, keyId, keySecret: 'secret',
+      fetchImpl: async () => ({
+        ok: false, status,
+        json: async () => ({ error: { description: 'simulated provider response' } })
+      })
+    });
+    return { result, paymentStatus, savedReceipt };
+  }
+
+  const ambiguousTimeout = await createResponseCase(408);
+  assert.equal(ambiguousTimeout.result.status, 502);
+  assert.equal(ambiguousTimeout.result.body.code, 'PAYMENT_ORDER_PENDING');
+  assert.equal(ambiguousTimeout.result.body.receipt, ambiguousTimeout.savedReceipt);
+  assert.equal(ambiguousTimeout.paymentStatus, 'pending');
+
+  const definitiveRejection = await createResponseCase(400);
+  assert.equal(definitiveRejection.result.body.code, 'PAYMENT_PROVIDER_REJECTED');
+  assert.equal(definitiveRejection.result.body.receipt, undefined);
+  assert.equal(definitiveRejection.paymentStatus, 'failed');
+
   console.log('Payment order recovery tests passed.');
 }
 
