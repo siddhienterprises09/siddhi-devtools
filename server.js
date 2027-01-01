@@ -46,9 +46,10 @@ const MAX_FILES = 1500;
 const MAX_UNCOMPRESSED = 30 * 1024 * 1024;
 const MAX_FILE_SIZE = 1024 * 1024;
 
+const { consumeRateLimit } = require('./security/rate-limit');
+const { getClientIp } = require('./security/client-ip');
 const RATE_LIMIT = 30;
 const RATE_WINDOW = 60 * 1000;
-const requests = new Map();
 
 const RULES = [
   {
@@ -182,27 +183,32 @@ function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function rateLimit(req, res) {
-  const ip = req.socket.remoteAddress || 'unknown';
-  const now = Date.now();
-  let record = requests.get(ip);
+async function rateLimit(req, res) {
+  try {
+    const ip = getClientIp(req);
+    // Local desktop mode may run without PostgreSQL. Production startup is
+    // separately gated on a healthy database before the listener is opened.
+    const allowed = dbPool
+      ? await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW)
+      : true;
 
-  if (!record || now - record.start > RATE_WINDOW) {
-    record = { start: now, count: 0 };
-  }
+    if (!allowed) {
+      send(res, 429, {
+        success: false,
+        error: 'Rate limit exceeded. Please try again later.'
+      });
+      return false;
+    }
 
-  record.count++;
-  requests.set(ip, record);
-
-  if (record.count > RATE_LIMIT) {
-    send(res, 429, {
+    return true;
+  } catch (error) {
+    console.error('API rate-limit check failed:', error.message);
+    send(res, 503, {
       success: false,
-      error: 'Rate limit exceeded. Please try again later.'
+      error: 'Request protection is temporarily unavailable. Please try again.'
     });
     return false;
   }
-
-  return true;
 }
 
 function openWindowsPicker(kind, initialDirectory) {
@@ -887,7 +893,7 @@ const server = http.createServer(async (req, res) => {
     req.method === 'GET' &&
     (url.pathname === '/api/local-picker/folder' || url.pathname === '/api/local-picker/file')
   ) {
-    if (!rateLimit(req, res)) return;
+    if (!(await rateLimit(req, res))) return;
     if (!isLoopbackRequest(req)) {
       return send(res, 403, {
         success: false,
@@ -962,7 +968,7 @@ const server = http.createServer(async (req, res) => {
     if (!validOrigin) return send(res,403,{success:false,error:'Request origin could not be verified.'});
     if (req.headers['content-type']?.split(';')[0] !== 'application/json')
       return send(res,415,{success:false,error:'Use application/json.'});
-    if (!rateLimit(req,res)) return;
+    if (!(await rateLimit(req,res))) return;
 
     const paymentUser = await auth.currentUser(dbPool,req);
     if (!paymentUser) return send(res,401,{
@@ -1230,7 +1236,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 415, { success: false, error: 'Use application/json.' });
       }
 
-      if (!rateLimit(req, res)) return;
+      if (!(await rateLimit(req, res))) return;
 
       const raw = await readBody(req, res);
       if (raw === null) return;
@@ -1292,8 +1298,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 415, { error: 'JSON required.' });
       }
 
-      rateLimit(req, res);
-      if (res.writableEnded) return;
+      if (!(await rateLimit(req, res))) return;
 
 
       const raw = await readBody(req, res);
@@ -1516,7 +1521,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
     req.method === 'POST' &&
     (url.pathname === '/api/diagnose' || url.pathname === '/api/scan' || url.pathname === '/api/local-diagnose' || url.pathname === '/api/local-ai-test' || url.pathname.startsWith('/api/smart-fix/'))
   ) {
-    if (!rateLimit(req, res)) return;
+    if (!(await rateLimit(req, res))) return;
 
     if (!String(req.headers['content-type'] || '').includes('application/json')) {
       return send(res, 415, {

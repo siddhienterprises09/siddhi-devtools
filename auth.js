@@ -3,12 +3,14 @@
 const crypto = require('crypto');
 const { promisify } = require('util');
 const nodemailer = require('nodemailer');
+const { consumeRateLimit } = require('./security/rate-limit');
+const { getClientIp } = require('./security/client-ip');
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 7;
 const COOKIE_NAME = 'devmate_session';
 const MAX_LOGIN_ATTEMPTS = 10;
-const loginAttempts = new Map();
+const LOGIN_RATE_WINDOW = 15 * 60 * 1000;
 
 function smtpConfig() {
   const host = process.env.SMTP_HOST;
@@ -29,9 +31,23 @@ function smtpConfig() {
     return null;
   }
 
-  if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+  const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  const localDevelopmentUrl = parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  const secureProductionUrl = parsed.protocol === 'https:' &&
+    !parsed.username && !parsed.password && !parsed.search && !parsed.hash;
+
+  if (production ? !secureProductionUrl : !(secureProductionUrl || localDevelopmentUrl)) {
     return null;
   }
+
+  // Use the standard submission ports only. Port 465 is implicit TLS;
+  // port 587 must negotiate STARTTLS. Never let SMTP_SECURE disable STARTTLS
+  // on a plaintext submission port.
+  if (port !== 465 && port !== 587) return null;
+  const secure = port === 465;
+  const from = process.env.SMTP_FROM || user;
+  if (/[\r\n]/.test(host + user + from)) return null;
 
   return {
     host,
@@ -39,8 +55,8 @@ function smtpConfig() {
     user,
     pass,
     baseUrl: parsed.origin,
-    from: process.env.SMTP_FROM || user,
-    secure: process.env.SMTP_SECURE === 'true' || port === 465
+    from,
+    secure
   };
 }
 
@@ -49,6 +65,8 @@ function createMailer(config) {
     host: config.host,
     port: config.port,
     secure: config.secure,
+    requireTLS: !config.secure,
+    tls: { minVersion: 'TLSv1.2' },
     auth: { user: config.user, pass: config.pass },
     connectionTimeout: 10000,
     greetingTimeout: 10000,
@@ -126,21 +144,8 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function checkLoginRate(ip) {
-  const now = Date.now();
-
-  for (const [key, entry] of loginAttempts) {
-    if (now - entry.start > 15 * 60 * 1000) loginAttempts.delete(key);
-  }
-
-  let entry = loginAttempts.get(ip);
-  if (!entry || now - entry.start > 15 * 60 * 1000) {
-    entry = { start: now, count: 0 };
-  }
-
-  entry.count++;
-  loginAttempts.set(ip, entry);
-  return entry.count <= MAX_LOGIN_ATTEMPTS;
+async function checkLoginRate(pool, ip) {
+  return consumeRateLimit(pool, 'login:' + ip, MAX_LOGIN_ATTEMPTS, LOGIN_RATE_WINDOW);
 }
 
 async function issueVerification(pool, userId, email) {
@@ -180,7 +185,16 @@ async function register(pool, email, password) {
     return { status: 400, error: 'Password must be 12 to 128 characters.' };
   }
 
-  const verificationRequired = Boolean(smtpConfig());
+  const mailConfig = smtpConfig();
+  const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  if (production && !mailConfig) {
+    return {
+      status: 503,
+      error: 'Email verification service is not configured. Registration is temporarily unavailable.'
+    };
+  }
+
+  const verificationRequired = Boolean(mailConfig);
   const passwordHash = await hashPassword(password);
   const client = await pool.connect();
   let user;
@@ -312,9 +326,17 @@ async function resendVerification(pool, email) {
 }
 
 async function login(pool, req, res, email, password) {
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = getClientIp(req);
 
-  if (!checkLoginRate(ip)) {
+  let allowed;
+  try {
+    allowed = await checkLoginRate(pool, ip);
+  } catch (error) {
+    console.error('Login rate-limit service unavailable:', error.message);
+    return { status: 503, error: 'Login service is temporarily unavailable. Please try again.' };
+  }
+
+  if (!allowed) {
     return { status: 429, error: 'Too many login attempts. Try again later.' };
   }
 
@@ -393,5 +415,7 @@ module.exports = {
   currentUser,
   logout,
   verifyEmail,
-  resendVerification
+  resendVerification,
+  smtpConfig,
+  createMailer
 };

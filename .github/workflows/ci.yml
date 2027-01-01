@@ -164,6 +164,10 @@ jobs:
         run: npm ci
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+      - name: Verify npm package contains every server runtime module
+        run: |
+          npm pack --dry-run --json > npm-pack.json
+          node -e "const fs=require('node:fs'); const pack=JSON.parse(fs.readFileSync('npm-pack.json','utf8'))[0]; const names=new Set(pack.files.map(f=>f.path)); const required=['server.js','auth.js','database/pool-config.js','database/schema.sql','security/rate-limit.js','security/client-ip.js','security/local-request.js','security/subscription-access.js','payments/order-service.js','bin/path-normalization.js']; const missing=required.filter(name=>!names.has(name)); if(missing.length){console.error('npm package is missing runtime files:',missing.join(', ')); process.exit(1);} console.log('PASS: npm package includes all required server runtime modules.');"
 
   windows-customer-smoke:
     name: Windows customer setup smoke test

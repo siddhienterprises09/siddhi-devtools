@@ -1,4 +1,3 @@
-
 services:
   - type: web
     name: devmate-siddhi
@@ -10,3 +9,17 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DEVMATE_ACCESS_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: APP_BASE_URL
+        value: https://devmate-siddhi.onrender.com

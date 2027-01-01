@@ -116,3 +116,14 @@ ON email_verification_tokens(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_email_verification_expiry
 ON email_verification_tokens(expires_at);
+
+
+-- Shared fixed-window rate limits across all application instances.
+CREATE TABLE IF NOT EXISTS rate_limit_counters (
+    bucket_key TEXT PRIMARY KEY,
+    window_id BIGINT NOT NULL,
+    request_count INTEGER NOT NULL CHECK (request_count > 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_updated
+    ON rate_limit_counters(updated_at);
