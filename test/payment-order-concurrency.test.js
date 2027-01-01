@@ -39,9 +39,14 @@ async function setup() {
   );
   const server = database.rows[0];
   const address = server?.address;
-  const isLoopbackAddress = address === '::1' || /^127(?:\\.\\d{1,3}){3}$/.test(address || '');
+  const isLocalTestServerAddress = address =>
+    address === '::1' ||
+    /^127(?:\\.\\d{1,3}){3}$/.test(address || '') ||
+    /^10(?:\\.\\d{1,3}){3}$/.test(address || '') ||
+    /^192\\.168(?:\\.\\d{1,3}){2}$/.test(address || '') ||
+    /^172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}$/.test(address || '');
   if (
-    !isLoopbackAddress ||
+    !isLocalTestServerAddress(address) ||
     server?.name !== expectedDatabase ||
     !/_tests?$/i.test(expectedDatabase) ||
     Number(server?.port) !== 5432 ||
