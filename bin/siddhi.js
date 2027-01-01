@@ -538,7 +538,6 @@ function readDoctorInput(doctorArgs) {
       console.log('Signed in as ' + account.user.email + ' (' + account.subscription.plan.toUpperCase() + ').');
       console.log('CLI token saved in your user profile.');
     } catch (error) {
-      try { fs.unlinkSync(credentialPath()); } catch {}
       console.error(error.message);
       process.exitCode = 1;
     }
@@ -743,4 +742,4 @@ function readDoctorInput(doctorArgs) {
     console.error(`Unknown command: ${command}`);
     help();
     process.exitCode = 1;
-}
+})();
