@@ -20,7 +20,9 @@ let nextPort = 3240;
 
 async function startServer(options = {}) {
   const port = nextPort++;
-  let childStdout = '';\n  let childStderr = '';\n  const child = spawn(process.execPath, ['server.js'], {
+  let childStdout = '';
+  let childStderr = '';
+  const child = spawn(process.execPath, ['server.js'], {
     env: {
       ...process.env,
       NODE_ENV: options.productionSmtpFailure ? 'production' : 'test',
@@ -39,8 +41,14 @@ async function startServer(options = {}) {
         NODE_OPTIONS: '--require ' + path.join(__dirname, 'fixtures', 'fail-smtp-verification.js')
       } : {})
     },
-    stdio: 'ignore'
+    stdio: ['ignore', 'pipe', 'pipe']
   });
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', chunk => { childStdout += chunk; });
+  child.stderr.on('data', chunk => { childStderr += chunk; });
+  child.on('error', error => { childStderr += '\nCHILD SPAWN ERROR: ' + error.message; });
+  const startupFailure = () => 'DevMate server exited during auth route test startup (code=' + child.exitCode + ', signal=' + child.signalCode + ').\nstdout:\n' + childStdout + '\nstderr:\n' + childStderr;
   const baseUrl = 'http://127.0.0.1:' + port;
   try {
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -51,7 +59,7 @@ async function startServer(options = {}) {
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 250));
     }
-    throw new Error('DevMate server did not become ready for auth route tests.\\nstdout:\\n' + childStdout + '\\nstderr:\\n' + childStderr);
+    throw new Error('DevMate server did not become ready for auth route tests.\nstdout:\n' + childStdout + '\\nstderr:\\n' + childStderr);
   } catch (error) {
     child.kill();
     throw error;
