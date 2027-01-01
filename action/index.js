@@ -6,8 +6,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const isAllowedPackageVersion = require('./package-version');
 
-function writeOutput(name, value) {
-  const outputFile = process.env.GITHUB_OUTPUT;
+function writeOutput(name, value, outputFile = process.env.GITHUB_OUTPUT) {
   if (!outputFile) return;
   const text = String(value);
   let delimiter;
@@ -112,4 +111,6 @@ function main() {
   writeOutput('diagnosis', output || 'DevMate completed without diagnostic output.');
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { main, writeOutput };
