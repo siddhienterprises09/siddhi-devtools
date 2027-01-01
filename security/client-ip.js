@@ -13,18 +13,27 @@ function getClientIp(req, env = process.env) {
   const remote = req && req.socket && req.socket.remoteAddress || 'unknown';
   if (!env || env.RENDER !== 'true') return remote;
 
-  // Never trust a forwarded address unless the deployment explicitly declares
-  // its exact proxy-hop count. An unexpected chain fails closed to the socket
-  // peer rather than allowing a caller to choose an arbitrary rate-limit key.
+  // Only trust the chain when the operator explicitly configures the number
+  // of trusted proxy hops. Never select the leftmost value: clients may supply
+  // a forged prefix that a proxy appends to rather than replacing.
   const hops = Number(env.TRUSTED_PROXY_HOPS);
   if (!Number.isInteger(hops) || hops < 1 || hops > 5) return remote;
 
   const forwarded = forwardedForHeader(req);
-  const addresses = forwarded.split(',').map(value => value.trim());
-  if (addresses.length !== hops + 1) return remote;
+  if (!forwarded) return remote;
 
-  const client = addresses[0];
-  return net.isIP(client) ? client.toLowerCase() : remote;
+  const addresses = forwarded.split(',').map(value => value.trim());
+  if (addresses.some(value => !value)) return remote;
+  if (addresses.length < hops) return remote;
+
+  // Walk from the trusted end of the chain. The address exactly 'hops'
+  // positions from the right is the first address not supplied by those
+  // trusted proxies. Ignore any untrusted values farther to the left.
+  const clientIndex = addresses.length - hops;
+  const trustedSuffix = addresses.slice(clientIndex);
+  if (!trustedSuffix.every(address => net.isIP(address))) return remote;
+
+  return addresses[clientIndex].toLowerCase();
 }
 
 module.exports = { getClientIp };
