@@ -7,7 +7,7 @@ function isAllowedPackageVersion(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > 214) return false;
   if (SEMVER.test(value)) return true;
   // npm dist-tags must be simple labels, not version/range-like strings.
-  return /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/.test(value) &&
+  return /^[A-Za-z][A-Za-z0-9._-]*$/.test(value) &&
     !/^v?[0-9]/i.test(value);
 }
 
