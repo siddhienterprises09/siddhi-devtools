@@ -1322,6 +1322,13 @@ $('buyProBtn').addEventListener('click', async () => {
         });
       }
     }
+    if (order.alreadyVerified || order.completed) {
+      sessionStorage.removeItem('devmatePaymentRecoveryReceipt');
+      await refreshAccount();
+      message.textContent = 'This payment was already verified. Your account status has been refreshed.';
+      return;
+    }
+
     if (order.receipt) sessionStorage.setItem('devmatePaymentRecoveryReceipt', order.receipt);
 
     if (!window.Razorpay) {
