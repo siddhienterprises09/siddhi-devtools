@@ -18,17 +18,26 @@ const pool = new Pool({ connectionString: databaseUrl });
 const accessKey = 'c'.repeat(64);
 let nextPort = 3240;
 
-async function startServer() {
+async function startServer(options = {}) {
   const port = nextPort++;
   const child = spawn(process.execPath, ['server.js'], {
     env: {
       ...process.env,
-      NODE_ENV: 'test',
+      NODE_ENV: options.productionSmtpFailure ? 'production' : 'test',
       PGSSLMODE: 'disable',
       DATABASE_URL: databaseUrl,
       PORT: String(port),
       HOST: '127.0.0.1',
-      DEVMATE_ACCESS_KEY: accessKey
+      DEVMATE_ACCESS_KEY: accessKey,
+      ...(options.productionSmtpFailure ? {
+        SMTP_HOST: 'smtp.example.invalid',
+        SMTP_PORT: '587',
+        SMTP_USER: 'mailer@example.invalid',
+        SMTP_PASS: 'test-only-not-a-secret',
+        SMTP_FROM: 'DevMate <mailer@example.invalid>',
+        APP_BASE_URL: 'https://devmate.example.invalid',
+        NODE_OPTIONS: '--require ' + path.join(__dirname, 'fixtures', 'fail-smtp-verification.js')
+      } : {})
     },
     stdio: 'ignore'
   });
@@ -119,6 +128,27 @@ async function run() {
       expectedStatus: 200,
       label: 'resend verification'
     });
+
+    // Exercise the real HTTP registration route in production mode while
+    // forcing Nodemailer verification to fail before any account DB writes.
+    await pool.query('TRUNCATE rate_limit_counters');
+    const productionServer = await startServer({ productionSmtpFailure: true });
+    try {
+      const email = 'smtp-failure-http@example.invalid';
+      const response = await post(productionServer.baseUrl, '/api/auth/register', {
+        email,
+        password: 'correct-horse-battery-staple'
+      });
+      assert.equal(response.status, 503);
+      const payload = await response.json();
+      assert.match(payload.error, /Email verification is temporarily unavailable/);
+      const account = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+      assert.equal(account.rowCount, 0, 'SMTP verification failure must not create a database account');
+      console.log('PASS: Production HTTP registration returns 503 and creates no account when SMTP verification fails');
+    } finally {
+      await stopServer(productionServer.child);
+    }
+
     console.log('All DevMate authentication HTTP rate-limit integration tests passed.');
   } finally {
     await pool.end();
