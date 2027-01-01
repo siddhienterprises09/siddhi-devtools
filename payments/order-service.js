@@ -175,6 +175,34 @@ async function recoverPaymentOrder({
     return { status: 404, body: { success: false, code: 'PAYMENT_RECOVERY_RECORD_NOT_FOUND', error: 'Payment recovery record not found.' } };
   }
 
+  // Closed payment records must never be presented as an open checkout,
+  // even when an old provider order ID is still stored locally.
+  if (payment.status === 'verified') {
+    return {
+      status: 200,
+      body: {
+        success: true,
+        alreadyVerified: true,
+        completed: true,
+        code: 'PAYMENT_ALREADY_VERIFIED',
+        plan: 'pro',
+        days: 30
+      }
+    };
+  }
+
+  if (payment.status !== 'pending') {
+    return {
+      status: 409,
+      body: {
+        success: false,
+        code: 'PAYMENT_ORDER_NOT_RECOVERABLE',
+        paymentStatus: payment.status,
+        error: 'This payment is no longer pending and cannot be reopened.'
+      }
+    };
+  }
+
   if (payment.provider_order_id) {
     return {
       status: 200,
@@ -188,10 +216,6 @@ async function recoverPaymentOrder({
         currency: payment.currency
       }
     };
-  }
-
-  if (payment.status !== 'pending') {
-    return { status: 409, body: { success: false, code: 'PAYMENT_ORDER_NOT_RECOVERABLE', error: 'This payment order is not recoverable.' } };
   }
 
   let response;
