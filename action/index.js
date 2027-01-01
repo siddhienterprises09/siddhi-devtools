@@ -54,11 +54,18 @@ function main() {
       fail('log-file must point to a file inside GITHUB_WORKSPACE.');
       return;
     }
-    if (!fs.existsSync(resolvedLog) || !fs.statSync(resolvedLog).isFile()) {
-      fail('The requested log-file does not exist or is not a regular file.');
+    if (!fs.existsSync(resolvedLog) || !fs.lstatSync(resolvedLog).isFile()) {
+      fail('The requested log-file does not exist or is not a regular, non-symlink file.');
       return;
     }
-    args.push(resolvedLog);
+    const realWorkspace = fs.realpathSync(workspace);
+    const realLog = fs.realpathSync(resolvedLog);
+    const realRelative = path.relative(realWorkspace, realLog);
+    if (!realRelative || realRelative.startsWith('..') || path.isAbsolute(realRelative)) {
+      fail('log-file must resolve to a file inside GITHUB_WORKSPACE.');
+      return;
+    }
+    args.push(realLog);
   }
 
   const npmCli = path.join(
