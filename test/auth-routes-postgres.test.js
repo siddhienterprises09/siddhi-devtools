@@ -20,7 +20,7 @@ let nextPort = 3240;
 
 async function startServer(options = {}) {
   const port = nextPort++;
-  const child = spawn(process.execPath, ['server.js'], {
+  let childStdout = '';\n  let childStderr = '';\n  const child = spawn(process.execPath, ['server.js'], {
     env: {
       ...process.env,
       NODE_ENV: options.productionSmtpFailure ? 'production' : 'test',
@@ -44,14 +44,14 @@ async function startServer(options = {}) {
   const baseUrl = 'http://127.0.0.1:' + port;
   try {
     for (let attempt = 0; attempt < 80; attempt++) {
-      if (child.exitCode !== null) throw new Error('DevMate server exited during auth route test startup.');
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(startupFailure());
       try {
         const response = await fetch(baseUrl + '/api/health');
         if (response.ok) return { child, baseUrl };
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 250));
     }
-    throw new Error('DevMate server did not become ready for auth route tests.');
+    throw new Error('DevMate server did not become ready for auth route tests.\\nstdout:\\n' + childStdout + '\\nstderr:\\n' + childStderr);
   } catch (error) {
     child.kill();
     throw error;
