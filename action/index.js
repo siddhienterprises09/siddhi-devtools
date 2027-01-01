@@ -68,15 +68,14 @@ function main() {
     args.push(realLog);
   }
 
-  const npmCli = path.join(
-    path.dirname(process.execPath),
-    'node_modules',
-    'npm',
-    'bin',
-    'npm-cli.js'
-  );
+  const nodeDirectory = path.dirname(process.execPath);
+  const npmCandidates = [
+    path.join(nodeDirectory, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(nodeDirectory, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  ];
+  const npmCli = npmCandidates.find(candidate => fs.existsSync(candidate));
 
-  if (!fs.existsSync(npmCli)) {
+  if (!npmCli) {
     fail('Could not locate the npm CLI bundled with the runner Node.js installation.');
     return;
   }
