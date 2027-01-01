@@ -27,7 +27,8 @@ async function startServer() {
   const child = spawn(process.execPath, ['server.js'], {
     env: {
       ...process.env,
-      NODE_ENV: 'production',
+      NODE_ENV: 'test',
+      PGSSLMODE: 'disable',
       DATABASE_URL: databaseUrl,
       PORT: String(port),
       HOST: '127.0.0.1',
@@ -73,12 +74,12 @@ async function post(baseUrl, route, body) {
   });
 }
 
-async function checkRoute({ route, body, allowedCount, expectedStatus, label }) {
+async function checkRoute({ route, body, allowedCount, expectedStatus, label, bodyForAttempt }) {
   await pool.query('TRUNCATE rate_limit_counters');
   const { child, baseUrl } = await startServer();
   try {
     for (let i = 0; i < allowedCount; i++) {
-      const response = await post(baseUrl, route, body);
+      const response = await post(baseUrl, route, bodyForAttempt ? bodyForAttempt(i) : body);
       assert.equal(response.status, expectedStatus, label + ' request ' + (i + 1));
     }
     const blocked = await post(baseUrl, route, body);
@@ -94,9 +95,10 @@ async function run() {
     await pool.query(fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8'));
     await checkRoute({
       route: '/api/auth/register',
-      body: { email: 'route-register@example.invalid', password: 'correct-horse-battery-staple' },
+      body: { email: 'route-register-0@example.invalid', password: 'correct-horse-battery-staple' },
+      bodyForAttempt: i => ({ email: 'route-register-' + i + '@example.invalid', password: 'correct-horse-battery-staple' }),
       allowedCount: 5,
-      expectedStatus: 503,
+      expectedStatus: 201,
       label: 'registration'
     });
     await checkRoute({
