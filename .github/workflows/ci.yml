@@ -133,6 +133,8 @@ jobs:
       - name: Exercise real PostgreSQL concurrency and recovery races
         env:
           PAYMENT_TEST_DATABASE_URL: postgres://devmate:devmate_ci_password@localhost:5432/devmate_payment_tests
+          PAYMENT_TEST_ALLOW_DESTRUCTIVE: '1'
+          PAYMENT_TEST_EXPECTED_DATABASE: devmate_payment_tests
         run: node test/payment-order-concurrency.test.js
 
   dependency-audit:
