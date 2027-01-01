@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { Pool } = require('pg');
 const { createPaymentOrder, recoverPaymentOrder } = require('../payments/order-service');
+const { assertPaymentTestDatabase } = require('./payment-test-database-guard');
 
 const pool = new Pool({ connectionString: process.env.PAYMENT_TEST_DATABASE_URL, max: 8 });
 const keyId = 'rzp_test_ci';
@@ -15,31 +16,13 @@ function deferred() {
 }
 
 async function setup() {
-  if (process.env.PAYMENT_TEST_ALLOW_DESTRUCTIVE !== '1') {
-    throw new Error('Refusing destructive payment test setup without PAYMENT_TEST_ALLOW_DESTRUCTIVE=1.');
-  }
-  const expectedDatabase = process.env.PAYMENT_TEST_EXPECTED_DATABASE;
-  if (!expectedDatabase || !/^[a-z0-9_]+$/i.test(expectedDatabase)) {
-    throw new Error('PAYMENT_TEST_EXPECTED_DATABASE must name the disposable test database.');
-  }
-  const databaseUrl = new URL(process.env.PAYMENT_TEST_DATABASE_URL);
-  const allowedHosts = new Set(['localhost', '127.0.0.1', '::1']);
-  if (!allowedHosts.has(databaseUrl.hostname)) {
-    throw new Error('Refusing destructive payment test setup: database URL must use a loopback host.');
-  }
-  const database = await pool.query(
-    'SELECT current_database() AS name, inet_server_port() AS port, current_user AS role'
-  );
-  const server = database.rows[0];
-  if (
-    server?.name !== expectedDatabase ||
-    !/_tests?$/i.test(expectedDatabase) ||
-    databaseUrl.port !== '5432' ||
-    Number(server?.port) !== 5432 ||
-    server?.role !== 'devmate'
-  ) {
-    throw new Error('Refusing to drop payments table: loopback connection URL, disposable database name, port, and dedicated CI role must all match the test environment.');
-  }
+  await assertPaymentTestDatabase({
+    pool,
+    connectionString: process.env.PAYMENT_TEST_DATABASE_URL,
+    expectedDatabase: process.env.PAYMENT_TEST_EXPECTED_DATABASE,
+    allowDestructive: process.env.PAYMENT_TEST_ALLOW_DESTRUCTIVE,
+    label: 'destructive payment concurrency test'
+  });
   await pool.query('DROP TABLE IF EXISTS payments');
   await pool.query(`CREATE TABLE IF NOT EXISTS users (
     id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE,
