@@ -104,6 +104,44 @@ jobs:
           fi
           test "$(psql -h localhost -U devmate -d devmate_duplicates -Atc "SELECT COUNT(*) FROM payments WHERE provider_receipt='duplicate-receipt'")" = "2"
 
+  postgres-auth-routes:
+    name: Authentication HTTP route rate-limit integration checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: devmate
+          POSTGRES_PASSWORD: devmate_ci_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devmate -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Create isolated disposable authentication test database
+        env:
+          PGPASSWORD: devmate_ci_password
+        run: psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_auth_route_tests"
+      - name: Exercise all four authentication HTTP routes
+        env:
+          AUTH_ROUTE_TEST_DATABASE_URL: postgres://devmate:devmate_ci_password@localhost:5432/devmate_auth_route_tests
+          AUTH_ROUTE_TEST_EXPECTED_DATABASE: devmate_auth_route_tests
+          AUTH_ROUTE_TEST_ALLOW_SCHEMA: '1'
+        run: node test/auth-routes-postgres.test.js
+
   postgres-rate-limit:
     name: PostgreSQL rate-limit concurrency and failure checks
     runs-on: ubuntu-latest
