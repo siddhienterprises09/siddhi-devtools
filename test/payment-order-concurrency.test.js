@@ -31,12 +31,12 @@ async function concurrentCreate() {
   let posts = 0;
   const first = createPaymentOrder({
     pool, userId: 501, keyId, keySecret,
-    fetchImpl: async url => {
+    fetchImpl: async (url, options) => {
       assert.equal(url, 'https://api.razorpay.com/v1/orders');
       posts++;
       started.resolve();
       await releasePost.promise;
-      const payload = JSON.parse(arguments[1]?.body || '{}');
+      const payload = JSON.parse(options.body);
       return { ok: true, status: 200, json: async () => ({
         id: 'order_concurrent501', receipt: payload.receipt, amount: payload.amount,
         currency: payload.currency, notes: payload.notes
