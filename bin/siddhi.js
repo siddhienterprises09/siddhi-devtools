@@ -522,7 +522,9 @@ function readDoctorInput(doctorArgs) {
   process.exitCode = 1;
 }
 
-;(async () => {\n switch (command) {\n  case 'login': {
+;(async () => {
+ switch (command) {
+  case 'login': {
     if (args[1]) {
       console.error('For security, do not pass tokens as command-line arguments (they may be saved in shell history).');
       console.error('Run siddhi login and paste the token at the hidden prompt.');
