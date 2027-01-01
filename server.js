@@ -1027,6 +1027,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/payments/verify') {
+      try {
       const orderId = body.orderId || body.razorpay_order_id;
       const paymentId = body.paymentId || body.razorpay_payment_id;
       const signature = body.signature || body.razorpay_signature;
@@ -1128,6 +1129,14 @@ const server = http.createServer(async (req, res) => {
         success:true,plan:'pro',days:30,
         message:'DevMate Pro activated for 30 days.'
       });
+      } catch (error) {
+        console.error('Payment verification failed:', error && error.message ? error.message : 'Unknown error');
+        return send(res,503,{
+          success:false,
+          code:'PAYMENT_VERIFICATION_UNAVAILABLE',
+          error:'Payment verification is temporarily unavailable. Your payment status has not been confirmed. Please retry verification.'
+        });
+      }
     }
 
     return send(res,404,{success:false,error:'Payment route not found.'});
