@@ -60,7 +60,7 @@ jobs:
           echo "DevMate Action returned diagnostic output."
 
       - name: Create safe sample log
-        run: printf '%s\\n' 'Error: Cannot find module express' > devmate-sample.log
+        run: printf 'Error: Cannot find module express\n' > devmate-sample.log
 
       - name: Run DevMate Action with workspace log file
         id: devmate-log
