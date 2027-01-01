@@ -99,6 +99,42 @@ jobs:
           fi
           test "$(psql -h localhost -U devmate -d devmate_duplicates -Atc "SELECT COUNT(*) FROM payments WHERE provider_receipt='duplicate-receipt'")" = "2"
 
+  postgres-payment-concurrency:
+    name: PostgreSQL payment concurrency and recovery checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: devmate
+          POSTGRES_PASSWORD: devmate_ci_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devmate -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Create isolated disposable payment test database
+        env:
+          PGPASSWORD: devmate_ci_password
+        run: psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_payment_tests"
+      - name: Exercise real PostgreSQL concurrency and recovery races
+        env:
+          PAYMENT_TEST_DATABASE_URL: postgres://devmate:devmate_ci_password@localhost:5432/devmate_payment_tests
+        run: node test/payment-order-concurrency.test.js
+
   dependency-audit:
     name: Runtime dependency security audit
     runs-on: ubuntu-latest
