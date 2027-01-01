@@ -21,7 +21,7 @@ assert.doesNotMatch(action, /shell:\s*true/);
 
 
 const packageVersionPattern = /^(?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?|[A-Za-z][A-Za-z0-9._-]{0,49})$/;
-assert.ok(action.includes(String.raw`[0-9]+\\.[0-9]+\\.[0-9]+`), 'action must validate three-part npm versions');
+assert.ok(action.includes(String.raw`[0-9]+\.[0-9]+\.[0-9]+`), 'action must validate three-part npm versions');
 assert.match(action, /package-version must be a valid npm version or a named dist-tag/);
 for (const accepted of ['latest', 'next', 'beta', 'v1', '1.2.3', '1.2.3-beta.1']) {
   assert.equal(packageVersionPattern.test(accepted), true, accepted + ' should be accepted');
