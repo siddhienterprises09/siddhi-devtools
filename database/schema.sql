@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS payment_reconciliation_cases (
   provider_amount_paise BIGINT NOT NULL CHECK (provider_amount_paise > 0),
   provider_currency TEXT NOT NULL,
   expected_amount_paise BIGINT NOT NULL CHECK (expected_amount_paise > 0),
-  payment_status TEXT NOT NULL CHECK (payment_status IN ('pending','verified')),
+  payment_status TEXT NOT NULL CHECK (payment_status IN ('pending','verified','failed','refunded')),
   reason_code TEXT NOT NULL,
   review_status TEXT NOT NULL DEFAULT 'open'
     CHECK (review_status IN ('open','in_review','resolved','closed')),
