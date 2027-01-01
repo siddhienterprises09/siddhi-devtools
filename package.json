@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node server.js",
     "cli": "node bin/siddhi.js",
-    "test": "node test/doctor.test.js && node test/ai-patch.test.js && node test/server.test.js"
+    "test": "node test/doctor.test.js && node test/ai-patch.test.js && node test/server.test.js && node test/github-action.test.js",
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "devmate",
@@ -17,7 +18,14 @@
     "nodejs",
     "npm",
     "error-diagnosis",
-    "build-doctor"
+    "build-doctor",
+    "nodejs-troubleshooting",
+    "npm-eresolve",
+    "module-not-found",
+    "gradle-build",
+    "github-actions",
+    "ci-diagnostics",
+    "developer-error-guides"
   ],
   "author": "Siddhi Enterprises",
   "license": "MIT",
@@ -49,6 +57,10 @@
     "README.md",
     "LICENSE",
     "render.yaml",
-    "!README.md.before-professional-update.bak"
+    "!README.md.before-professional-update.bak",
+    "action.yml",
+    "action/",
+    "docs/guides/",
+    "test/github-action.test.js"
   ]
 }
