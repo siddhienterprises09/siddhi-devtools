@@ -1,0 +1,111 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { Pool } = require('pg');
+
+const databaseUrl = process.env.PAYMENT_VERIFY_TEST_DATABASE_URL;
+const expectedDatabase = process.env.PAYMENT_VERIFY_TEST_EXPECTED_DATABASE;
+if (!databaseUrl || !expectedDatabase) throw new Error('Dedicated payment verification test database settings are required.');
+const parsedDatabase = new URL(databaseUrl).pathname.slice(1);
+if (parsedDatabase !== expectedDatabase || !/_tests?$/i.test(expectedDatabase)) {
+  throw new Error('Refusing to run payment verification test against an unexpected database.');
+}
+
+const pool = new Pool({ connectionString: databaseUrl, max: 3 });
+const port = 3239;
+const baseUrl = \`http://127.0.0.1:\${port}\`;
+const keyId = 'rzp_test_route_ci';
+const keySecret = 'route-test-only-secret';
+const sessionToken = crypto.randomBytes(32).toString('hex');
+const tokenHash = crypto.createHash('sha256').update(sessionToken).digest('hex');
+const accessKey = 'c'.repeat(64);
+let child;
+
+async function waitForServer() {
+  for (let i = 0; i < 80; i++) {
+    if (child.exitCode !== null) throw new Error('Test server exited before becoming ready.');
+    try {
+      const response = await fetch(baseUrl + '/api/health');
+      if (response.ok) return;
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error('Payment verification test server did not become ready.');
+}
+
+async function run() {
+  try {
+    child = spawn(process.execPath, ['server.js'], {
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        DATABASE_URL: databaseUrl,
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        DEVMATE_ACCESS_KEY: accessKey,
+        RAZORPAY_KEY_ID: keyId,
+        RAZORPAY_KEY_SECRET: keySecret
+      },
+      stdio: 'ignore'
+    });
+    await waitForServer();
+
+    const user = await pool.query(
+      "INSERT INTO users (email,password_hash) VALUES ($1,'test-hash') RETURNING id",
+      [\`payment-route-\${Date.now()}@example.invalid\`]
+    );
+    const userId = user.rows[0].id;
+    await pool.query(
+      "INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,NOW()+INTERVAL '1 hour')",
+      [userId, tokenHash]
+    );
+    const orderId = 'order_staleprice001';
+    const paymentId = 'pay_staleprice001';
+    const signature = crypto.createHmac('sha256', keySecret)
+      .update(orderId + '|' + paymentId).digest('hex');
+    const inserted = await pool.query(
+      \`INSERT INTO payments (user_id,provider,provider_order_id,amount_paise,currency,status)
+       VALUES ($1,'razorpay',$2,19900,'INR','pending') RETURNING id\`,
+      [userId, orderId]
+    );
+
+    const response = await fetch(baseUrl + '/api/payments/verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': baseUrl,
+        'Cookie': 'devmate_session=' + sessionToken
+      },
+      body: JSON.stringify({ orderId, paymentId, signature })
+    });
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(body.code, 'PAYMENT_ORDER_PRICE_CHANGED');
+
+    const payment = await pool.query(
+      'SELECT status,provider_payment_id FROM payments WHERE id=$1',
+      [inserted.rows[0].id]
+    );
+    assert.equal(payment.rows[0].status, 'pending');
+    assert.equal(payment.rows[0].provider_payment_id, null);
+    const subscriptions = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
+      [userId]
+    );
+    assert.equal(subscriptions.rows[0].count, 0);
+    console.log('PASS: /api/payments/verify rejects stale pending prices without confirming payment or activating Pro.');
+  } finally {
+    if (child && child.exitCode === null) {
+      child.kill();
+      await new Promise(resolve => child.once('exit', resolve));
+    }
+    await pool.end();
+  }
+}
+
+run().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
