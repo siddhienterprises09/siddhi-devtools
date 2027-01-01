@@ -89,9 +89,9 @@ async function run() {
     const validConfig = auth.smtpConfig();
     assert.ok(validConfig, 'ordinary valid SMTP configuration should be accepted');
     for (const [key, value] of [
-      ['SMTP_HOST', 'smtp.example.com\\r\\nX-Injected: yes'],
-      ['SMTP_USER', 'mailer@example.com\\nX-Injected: yes'],
-      ['SMTP_FROM', 'DevMate <mailer@example.com>\\rX-Injected: yes']
+      ['SMTP_HOST', 'smtp.example.com\r\nX-Injected: yes'],
+      ['SMTP_USER', 'mailer@example.com\nX-Injected: yes'],
+      ['SMTP_FROM', 'DevMate <mailer@example.com>\rX-Injected: yes']
     ]) {
       const previous = process.env[key];
       process.env[key] = value;
