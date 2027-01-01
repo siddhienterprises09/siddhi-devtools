@@ -28,9 +28,9 @@ assert.match(action, /isAllowedPackageVersion\(version\)/);
 const tempDirectory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'devmate-action-test-'));
 try {
   const outputFile = path.join(tempDirectory, 'github-output');
-  writeOutput('diagnosis', 'First line\\nSecond line', outputFile);
+  writeOutput('diagnosis', 'First line\nSecond line', outputFile);
   const written = fs.readFileSync(outputFile, 'utf8');
-  const match = written.match(/^diagnosis<<([A-Za-z0-9_]+)\\nFirst line\\nSecond line\\n\\1\\n$/);
+  const match = written.match(/^diagnosis<<([A-Za-z0-9_]+)\nFirst line\nSecond line\n\1\n$/);
   assert.ok(match, 'writeOutput should write a valid GitHub multiline output record');
   assert.ok(match[1].startsWith('DEVMATE_'), 'output delimiter should use the DevMate prefix');
 } finally {
