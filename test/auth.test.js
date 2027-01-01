@@ -111,6 +111,68 @@ async function run() {
   assert.equal(failedLookups, 10);
   console.log('PASS: Login attempts are limited after ten failed attempts per process window');
 
+  // Required email verification blocks login until the account is verified.
+  const unverifiedPool = {
+    async query(sql, values = []) {
+      if (sql.includes('SELECT id, email, password_hash')) {
+        return { rows: [{
+          id: '52', email: 'unverified@example.com',
+          password_hash: storedPasswordHash,
+          email_verified: false, verification_required: true
+        }] };
+      }
+      if (sql.includes('INSERT INTO sessions')) throw new Error('Unverified user must not receive a session');
+      throw new Error('Unexpected SQL in unverified login test: ' + sql);
+    }
+  };
+  const unverified = await auth.login(
+    unverifiedPool,
+    { socket: { remoteAddress: 'auth-test-unverified' }, headers: {} },
+    { setHeader() { throw new Error('Unverified login must not set a cookie'); } },
+    'unverified@example.com',
+    'correct-horse-battery-staple'
+  );
+  assert.equal(unverified.status, 403);
+  assert.equal(unverified.verificationRequired, true);
+  console.log('PASS: Required email verification blocks session creation');
+
+  // Verification tokens are hashed before lookup, then consumed transactionally.
+  const verificationToken = 'a'.repeat(64);
+  const expectedTokenHash = require('node:crypto')
+    .createHash('sha256').update(verificationToken).digest('hex');
+  const verificationStatements = [];
+  const verificationClient = {
+    async query(sql, values = []) {
+      verificationStatements.push({ sql, values });
+      if (sql.startsWith('SELECT id, user_id FROM email_verification_tokens')) {
+        assert.equal(values[0], expectedTokenHash);
+        return { rows: [{ id: 'token-1', user_id: '52' }] };
+      }
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const verificationPool = { async connect() { return verificationClient; } };
+  const verified = await auth.verifyEmail(verificationPool, verificationToken);
+  assert.equal(verified.status, 200);
+  assert.ok(verificationStatements.some(x => x.sql.includes('UPDATE users SET email_verified = TRUE')));
+  assert.ok(verificationStatements.some(x => x.sql.includes('DELETE FROM email_verification_tokens')));
+  assert.equal(verificationStatements.at(-1).sql, 'COMMIT');
+  const invalidVerification = await auth.verifyEmail(verificationPool, 'invalid');
+  assert.equal(invalidVerification.status, 400);
+  console.log('PASS: Email verification hashes and consumes valid tokens; rejects malformed tokens');
+
+  const resendUnknown = await auth.resendVerification({
+    async query(sql, values) {
+      assert.ok(sql.includes('FROM users WHERE email = $1'));
+      assert.equal(values[0], 'missing@example.com');
+      return { rows: [] };
+    }
+  }, ' MISSING@example.com ');
+  assert.equal(resendUnknown.status, 200);
+  assert.match(resendUnknown.message, /If verification is required/);
+  console.log('PASS: Resend endpoint uses a generic response for unknown accounts');
+
   console.log('All DevMate authentication tests passed.');
 }
 
