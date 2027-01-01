@@ -51,6 +51,16 @@ async function run() {
   assert.equal(closed.status, 409);
   assert.equal(closed.body.code, 'PAYMENT_ORDER_NOT_RECOVERABLE');
 
+  let staleRecoveryProviderCalls = 0;
+  const staleRecovery = await recoverPaymentOrder({
+    pool: makePool({ id: 70, provider_order_id: 'order_oldprice', amount_paise: 39900, currency: 'INR', status: 'pending' }),
+    userId, receipt, keyId, keySecret: 'secret',
+    fetchImpl: async () => { staleRecoveryProviderCalls++; throw new Error('Provider must not be called'); }
+  });
+  assert.equal(staleRecovery.status, 409);
+  assert.equal(staleRecovery.body.code, 'PAYMENT_ORDER_PRICE_CHANGED');
+  assert.equal(staleRecoveryProviderCalls, 0);
+
   const failedWithOrderId = await recoverPaymentOrder({
     pool: makePool({ id: 8, provider_order_id: 'order_closed1', amount_paise: 49900, currency: 'INR', status: 'failed' }),
     userId, receipt, keyId, keySecret: 'secret'
