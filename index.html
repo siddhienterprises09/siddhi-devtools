@@ -415,6 +415,7 @@ footer {
   </form>
 
   <p id="accountMessage" role="status" aria-live="polite"></p>
+    <button type="button" class="secondary hidden" id="resendVerificationBtn">Resend verification email</button>
 </section>
       <div class="welcome-legal">© Siddhi Enterprises · DevMate Developer Platform</div>
     </div>
@@ -1223,7 +1224,15 @@ $('registerForm').addEventListener('submit', async event => {
     $('registerForm').reset();
     $('loginEmail').value = email;
     showAccountForm('login');
-    $('accountMessage').textContent = 'Account created. Please login.';
+    if (data.verificationRequired) {
+      $('accountMessage').textContent = data.verificationEmailSent === false
+        ? 'Account created, but the verification email was not sent. Use Resend verification email after mail service is available.'
+        : 'Account created. Check your inbox and verify your email before logging in.';
+      $('resendVerificationBtn').classList.remove('hidden');
+    } else {
+      $('accountMessage').textContent = 'Account created. Please login.';
+      $('resendVerificationBtn').classList.add('hidden');
+    }
   } catch (error) {
     $('accountMessage').textContent = error.message;
   } finally {
@@ -1248,6 +1257,52 @@ $('logoutBtn').addEventListener('click', async () => {
     $('accountMessage').textContent = error.message;
   }
 });
+
+$('resendVerificationBtn').addEventListener('click', async () => {
+  const button = $('resendVerificationBtn');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/auth/resend-verification', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('loginEmail').value })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not resend verification email.');
+    $('accountMessage').textContent = data.message || 'If verification is required, a new email has been sent.';
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function handleEmailVerificationLink() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('verify');
+  if (!token) return;
+  params.delete('verify');
+  const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+  window.history.replaceState({}, document.title, cleanUrl);
+  $('accountMessage').textContent = 'Verifying your email...';
+  try {
+    const response = await fetch('/api/auth/verify', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Email verification failed.');
+    $('accountMessage').textContent = data.message || 'Email verified. You can now login.';
+    $('resendVerificationBtn').classList.add('hidden');
+    showAccountForm('login');
+  } catch (error) {
+    $('accountMessage').textContent = error.message;
+    $('resendVerificationBtn').classList.remove('hidden');
+  }
+}
 
 refreshAccount().catch(error => {
   $('accountStatus').textContent = 'Account service unavailable.';
