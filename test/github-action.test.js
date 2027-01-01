@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const isAllowedPackageVersion = require('../action/package-version');
 const { writeOutput, resolveWorkspaceLogFile } = require('../action');
@@ -110,5 +111,31 @@ for (const rejected of [
 ]) {
   assert.equal(isAllowedPackageVersion(rejected), false, rejected + ' should be rejected');
 }
+
+// Exercise the Action entry point's input validation without invoking npm or the network.
+function runAction(environment) {
+  return spawnSync(process.execPath, [path.join(root, 'action/index.js')], {
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_WORKSPACE: root, ...environment }
+  });
+}
+
+const neitherInput = runAction({ INPUT_ERROR_TEXT: '', INPUT_LOG_FILE: '' });
+assert.equal(neitherInput.status, 1, 'the Action should reject a request with neither input');
+assert.match(neitherInput.stderr, /Provide exactly one of error-text or log-file/);
+
+const bothInputs = runAction({
+  INPUT_ERROR_TEXT: 'Cannot find module express',
+  INPUT_LOG_FILE: 'README.md'
+});
+assert.equal(bothInputs.status, 1, 'the Action should reject a request with both inputs');
+assert.match(bothInputs.stderr, /Provide exactly one of error-text or log-file/);
+
+const invalidVersion = runAction({
+  INPUT_ERROR_TEXT: 'Cannot find module express',
+  INPUT_PACKAGE_VERSION: '../latest'
+});
+assert.equal(invalidVersion.status, 1, 'the Action should reject an unsafe package version');
+assert.match(invalidVersion.stderr, /package-version must be a valid npm version/);
 
 console.log('GitHub Action metadata, safety, and package-version checks passed.');
