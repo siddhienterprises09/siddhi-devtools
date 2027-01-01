@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
-const duplicateGuard = schema.indexOf('-- Refuse to build the unique index');
+const duplicateGuard = schema.indexOf('-- Detect historical receipt collisions before enforcing uniqueness.');
 const uniqueIndex = schema.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique');
 assert.notEqual(duplicateGuard, -1, 'migration must detect duplicate non-NULL receipts');
 assert.ok(uniqueIndex > duplicateGuard, 'duplicate preflight must run before unique index creation');
