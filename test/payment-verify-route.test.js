@@ -84,6 +84,7 @@ async function run() {
       headers: {
         'Content-Type': 'application/json',
         'Origin': baseUrl,
+        'x-devmate-key': accessKey,
         'Cookie': 'devmate_session=' + sessionToken
       },
       body: JSON.stringify({ orderId, paymentId, signature })
