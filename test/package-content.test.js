@@ -3,8 +3,9 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-const result = spawnSync(npmCommand, ["pack", "--dry-run", "--json"], {
+const npmCli = process.env.npm_execpath;
+assert.ok(npmCli, "npm_execpath is unavailable; run this check through npm test.");
+const result = spawnSync(process.execPath, [npmCli, "pack", "--dry-run", "--json"], {
   cwd: process.cwd(),
   encoding: "utf8",
   windowsHide: true,
@@ -27,22 +28,12 @@ assert.ok(Array.isArray(files), "npm pack result did not contain a files list.")
 
 const paths = new Set(files.map((file) => file.path.replace(/\\/g, "/")));
 const required = [
-  "package.json",
-  "README.md",
-  "LICENSE",
-  "bin/siddhi.js",
-  "bin/agent.js",
-  "bin/ai-patch.js",
-  "bin/project-diagnose.js",
-  "bin/smart-fix.js",
-  "server.js",
-  "auth.js",
-  "index.html",
-  "marketing.html",
-  "database/schema.sql",
-  "render.yaml"
+  "package.json", "README.md", "LICENSE",
+  "bin/siddhi.js", "bin/agent.js", "bin/ai-patch.js",
+  "bin/project-diagnose.js", "bin/smart-fix.js",
+  "server.js", "auth.js", "index.html", "marketing.html",
+  "database/schema.sql", "render.yaml"
 ];
-
 const missing = required.filter((file) => !paths.has(file));
 assert.deepEqual(missing, [], "Required package files are missing: " + missing.join(", "));
 
@@ -54,7 +45,5 @@ const forbidden = files
     /(^|\/)\.devmate-access-key$/i.test(file) ||
     /\.(?:bak|backup|tmp|zip|txt|security-backup)$/i.test(file)
   );
-
 assert.deepEqual(forbidden, [], "Forbidden files found in package: " + forbidden.join(", "));
-
 console.log("PASS: npm package contains " + files.length + " files; required files are present and excluded files are absent.");
