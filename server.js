@@ -861,7 +861,9 @@ const server = http.createServer(async (req, res) => {
       '/api/auth/register',
       '/api/auth/login',
       '/api/auth/logout',
-      '/api/auth/me'
+      '/api/auth/me',
+      '/api/auth/verify',
+      '/api/auth/resend-verification'
     ].includes(url.pathname)
   ) {
     const suppliedKey = req.headers['x-devmate-key'];
@@ -1248,6 +1250,16 @@ const server = http.createServer(async (req, res) => {
 
       if (url.pathname === '/api/auth/login') {
         const result = await auth.login(dbPool, req, res, body.email, body.password);
+        return send(res, result.status, result);
+      }
+
+      if (url.pathname === '/api/auth/verify') {
+        const result = await auth.verifyEmail(dbPool, body.token);
+        return send(res, result.status, result);
+      }
+
+      if (url.pathname === '/api/auth/resend-verification') {
+        const result = await auth.resendVerification(dbPool, body.email);
         return send(res, result.status, result);
       }
 
