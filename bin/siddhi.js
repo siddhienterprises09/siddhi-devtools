@@ -743,4 +743,5 @@ function readDoctorInput(doctorArgs) {
     console.error(`Unknown command: ${command}`);
     help();
     process.exitCode = 1;
+ }
 })();
