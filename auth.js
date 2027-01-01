@@ -153,8 +153,10 @@ async function issueVerification(pool, userId, email, options = {}) {
 
     // Serialize resend attempts for this account before checking the cooldown.
     if (enforceCooldown) {
+      // Transaction-scoped advisory lock serializes resends without taking
+      // the user row lock used by verification completion (avoids lock inversion).
       await client.query(
-        'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+        "SELECT pg_advisory_xact_lock(hashtextextended('devmate-email-verification:' || $1::text, 0))",
         [userId]
       );
       const recent = await client.query(
