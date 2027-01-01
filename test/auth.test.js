@@ -45,7 +45,7 @@ async function run() {
     process.env.APP_BASE_URL = 'https://devmate.example.test/?token=unsafe';
     assert.equal(auth.smtpConfig(), null);
     process.env.APP_BASE_URL = 'https://devmate.example.test';
-    process.env.SMTP_HOST = 'smtp.example.test\\r\\nBcc:attacker@example.test';
+    process.env.SMTP_HOST = 'smtp.example.test\r\nBcc:attacker@example.test';
     assert.equal(auth.smtpConfig(), null);
     console.log('PASS: SMTP accepts only safe HTTPS URLs and TLS submission ports with TLS 1.2');
   } finally {
