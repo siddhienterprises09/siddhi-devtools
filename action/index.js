@@ -20,6 +20,24 @@ function writeOutput(name, value, outputFile = process.env.GITHUB_OUTPUT) {
   );
 }
 
+function resolveWorkspaceLogFile(workspace, logFile) {
+  const resolvedLog = path.resolve(workspace, logFile);
+  const relative = path.relative(workspace, resolvedLog);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error('log-file must point to a file inside GITHUB_WORKSPACE.');
+  }
+  if (!fs.existsSync(resolvedLog) || !fs.lstatSync(resolvedLog).isFile()) {
+    throw new Error('The requested log-file does not exist or is not a regular, non-symlink file.');
+  }
+  const realWorkspace = fs.realpathSync(workspace);
+  const realLog = fs.realpathSync(resolvedLog);
+  const realRelative = path.relative(realWorkspace, realLog);
+  if (!realRelative || realRelative.startsWith('..') || path.isAbsolute(realRelative)) {
+    throw new Error('log-file must resolve to a file inside GITHUB_WORKSPACE.');
+  }
+  return realLog;
+}
+
 function fail(message) {
   console.error('DevMate Action: ' + message);
   process.exitCode = 1;
@@ -56,24 +74,12 @@ function main() {
   if (errorText) {
     args.push('--text', errorText);
   } else {
-    const resolvedLog = path.resolve(workspace, logFile);
-    const relative = path.relative(workspace, resolvedLog);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-      fail('log-file must point to a file inside GITHUB_WORKSPACE.');
+    try {
+      args.push(resolveWorkspaceLogFile(workspace, logFile));
+    } catch (error) {
+      fail(error.message);
       return;
     }
-    if (!fs.existsSync(resolvedLog) || !fs.lstatSync(resolvedLog).isFile()) {
-      fail('The requested log-file does not exist or is not a regular, non-symlink file.');
-      return;
-    }
-    const realWorkspace = fs.realpathSync(workspace);
-    const realLog = fs.realpathSync(resolvedLog);
-    const realRelative = path.relative(realWorkspace, realLog);
-    if (!realRelative || realRelative.startsWith('..') || path.isAbsolute(realRelative)) {
-      fail('log-file must resolve to a file inside GITHUB_WORKSPACE.');
-      return;
-    }
-    args.push(realLog);
   }
 
   const nodeDirectory = path.dirname(process.execPath);
@@ -113,4 +119,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { main, writeOutput };
+module.exports = { main, writeOutput, resolveWorkspaceLogFile };
