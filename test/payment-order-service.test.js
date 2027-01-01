@@ -40,6 +40,21 @@ async function run() {
   assert.equal(closed.status, 409);
   assert.equal(closed.body.code, 'PAYMENT_ORDER_NOT_RECOVERABLE');
 
+  const failedWithOrderId = await recoverPaymentOrder({
+    pool: makePool({ id: 8, provider_order_id: 'order_closed1', amount_paise: 49900, currency: 'INR', status: 'failed' }),
+    userId, receipt, keyId, keySecret: 'secret'
+  });
+  assert.equal(failedWithOrderId.status, 409);
+  assert.equal(failedWithOrderId.body.code, 'PAYMENT_ORDER_NOT_RECOVERABLE');
+
+  const verifiedWithOrderId = await recoverPaymentOrder({
+    pool: makePool({ id: 9, provider_order_id: 'order_paid1', amount_paise: 49900, currency: 'INR', status: 'verified' }),
+    userId, receipt, keyId, keySecret: 'secret'
+  });
+  assert.equal(verifiedWithOrderId.status, 200);
+  assert.equal(verifiedWithOrderId.body.alreadyVerified, true);
+  assert.equal(verifiedWithOrderId.body.orderId, undefined);
+
   const pending = await recoverPaymentOrder({
     pool: makePool({ id: 7, provider_order_id: null, amount_paise: 49900, currency: 'INR', status: 'pending' }),
     userId, receipt, keyId, keySecret: 'secret',
