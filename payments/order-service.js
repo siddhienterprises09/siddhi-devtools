@@ -172,7 +172,7 @@ async function recoverPaymentOrder({
   );
   const payment = local.rows[0];
   if (!payment) {
-    return { status: 404, body: { success: false, error: 'Payment recovery record not found.' } };
+    return { status: 404, body: { success: false, code: 'PAYMENT_RECOVERY_RECORD_NOT_FOUND', error: 'Payment recovery record not found.' } };
   }
 
   if (payment.provider_order_id) {
@@ -191,7 +191,7 @@ async function recoverPaymentOrder({
   }
 
   if (payment.status !== 'pending') {
-    return { status: 409, body: { success: false, error: 'This payment order is not recoverable.' } };
+    return { status: 409, body: { success: false, code: 'PAYMENT_ORDER_NOT_RECOVERABLE', error: 'This payment order is not recoverable.' } };
   }
 
   let response;
