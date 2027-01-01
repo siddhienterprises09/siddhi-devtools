@@ -217,14 +217,28 @@ async function recoverPaymentOrder({
     return { status: 400, body: { success: false, error: 'Invalid recovery receipt.' } };
   }
 
-  const local = await pool.query(
-    `SELECT id,provider_order_id,provider_receipt,amount_paise,currency,status
-     FROM payments
-     WHERE user_id=$1 AND provider='razorpay' AND provider_receipt=$2
-     LIMIT 1`,
-    [userId, receipt]
-  );
-  const payment = local.rows[0];
+  // Read the current payment state under a row lock. This gives recovery
+  // a consistent decision point against concurrent verification updates.
+  const readClient = await pool.connect();
+  let payment;
+  try {
+    await readClient.query('BEGIN');
+    const local = await readClient.query(
+      `SELECT id,provider_order_id,provider_receipt,amount_paise,currency,status
+       FROM payments
+       WHERE user_id=$1 AND provider='razorpay' AND provider_receipt=$2
+       LIMIT 1
+       FOR UPDATE`,
+      [userId, receipt]
+    );
+    payment = local.rows[0];
+    await readClient.query('COMMIT');
+  } catch (error) {
+    await readClient.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    readClient.release();
+  }
   if (!payment) {
     return { status: 404, body: { success: false, code: 'PAYMENT_RECOVERY_RECORD_NOT_FOUND', error: 'Payment recovery record not found.' } };
   }
@@ -325,52 +339,52 @@ async function recoverPaymentOrder({
     };
   }
 
+  let alreadyVerified = false;
   try {
-    const saved = await pool.query(
-      `UPDATE payments SET provider_order_id=$1
-       WHERE id=$2 AND user_id=$3 AND provider_receipt=$4
-         AND status='pending' AND provider_order_id IS NULL`,
-      [order.id, payment.id, userId, receipt]
-    );
-
-    if (saved.rowCount !== 1) {
-      // Verification may have committed after the initial pending read while
-      // the provider lookup was in flight. Re-read the complete state under a
-      // row lock before deciding whether this order is still recoverable.
-      const latest = await pool.query(
-        `SELECT status,provider_order_id
-         FROM payments
-         WHERE id=$1 AND user_id=$2
-         FOR UPDATE`,
-        [payment.id, userId]
+    const saveClient = await pool.connect();
+    try {
+      await saveClient.query('BEGIN');
+      const saved = await saveClient.query(
+        `UPDATE payments SET provider_order_id=$1
+         WHERE id=$2 AND user_id=$3 AND provider_receipt=$4
+           AND status='pending' AND provider_order_id IS NULL`,
+        [order.id, payment.id, userId, receipt]
       );
-      if (latest.rows[0]?.status === 'verified') {
-        return {
-          status: 200,
-          body: {
-            success: true,
-            alreadyVerified: true,
-            completed: true,
-            code: 'PAYMENT_ALREADY_VERIFIED',
-            plan: 'pro',
-            days: 30
-          }
-        };
+
+      if (saved.rowCount !== 1) {
+        // The provider lookup happened outside a transaction. Recheck both
+        // status and order ID under a row lock before returning any checkout.
+        const latest = await saveClient.query(
+          `SELECT status,provider_order_id
+           FROM payments
+           WHERE id=$1 AND user_id=$2
+           FOR UPDATE`,
+          [payment.id, userId]
+        );
+        if (latest.rows[0]?.status === 'verified') {
+          alreadyVerified = true;
+        } else if (
+          latest.rows[0]?.status !== 'pending' ||
+          latest.rows[0]?.provider_order_id !== order.id
+        ) {
+          await saveClient.query('ROLLBACK');
+          return {
+            status: 409,
+            body: {
+              success: false,
+              code: 'PAYMENT_ORDER_NOT_RECOVERABLE',
+              paymentStatus: latest.rows[0]?.status || 'missing',
+              error: 'Payment state changed during recovery. Retry or request manual review.'
+            }
+          };
+        }
       }
-      if (
-        latest.rows[0]?.status !== 'pending' ||
-        latest.rows[0]?.provider_order_id !== order.id
-      ) {
-        return {
-          status: 409,
-          body: {
-            success: false,
-            code: 'PAYMENT_ORDER_NOT_RECOVERABLE',
-            paymentStatus: latest.rows[0]?.status || 'missing',
-            error: 'Payment state changed during recovery. Retry or request manual review.'
-          }
-        };
-      }
+      await saveClient.query('COMMIT');
+    } catch (error) {
+      await saveClient.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      saveClient.release();
     }
   } catch {
     return {
@@ -380,6 +394,20 @@ async function recoverPaymentOrder({
         code: 'PAYMENT_RECOVERY_PERSISTENCE_UNAVAILABLE',
         receipt,
         error: 'The provider order was found, but its recovery details could not be saved. Retry recovery later.'
+      }
+    };
+  }
+
+  if (alreadyVerified) {
+    return {
+      status: 200,
+      body: {
+        success: true,
+        alreadyVerified: true,
+        completed: true,
+        code: 'PAYMENT_ALREADY_VERIFIED',
+        plan: 'pro',
+        days: 30
       }
     };
   }
