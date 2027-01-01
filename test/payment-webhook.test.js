@@ -12,7 +12,7 @@ const rawBody = '{ "event":"payment.captured", "amount":49900 }';
 const signature = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
 
 assert.equal(verifyRazorpayWebhookSignature(rawBody, signature, secret), true);
-assert.equal(verifyRazorpayWebhookSignature(rawBody.trim(), signature, secret), false);
+assert.equal(verifyRazorpayWebhookSignature(rawBody + '\n', signature, secret), false);
 assert.equal(verifyRazorpayWebhookSignature(rawBody, signature, ''), false);
 assert.equal(verifyRazorpayWebhookSignature(rawBody, 'invalid', secret), false);
 
