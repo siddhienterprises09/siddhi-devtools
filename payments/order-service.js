@@ -310,24 +310,36 @@ async function recoverPaymentOrder({
     };
   }
 
-  const saved = await pool.query(
-    `UPDATE payments SET provider_order_id=$1
-     WHERE id=$2 AND user_id=$3 AND provider_receipt=$4
-       AND status='pending' AND provider_order_id IS NULL`,
-    [order.id, payment.id, userId, receipt]
-  );
-
-  if (saved.rowCount !== 1) {
-    const latest = await pool.query(
-      'SELECT provider_order_id FROM payments WHERE id=$1 AND user_id=$2',
-      [payment.id, userId]
+  try {
+    const saved = await pool.query(
+      `UPDATE payments SET provider_order_id=$1
+       WHERE id=$2 AND user_id=$3 AND provider_receipt=$4
+         AND status='pending' AND provider_order_id IS NULL`,
+      [order.id, payment.id, userId, receipt]
     );
-    if (latest.rows[0]?.provider_order_id !== order.id) {
-      return {
-        status: 409,
-        body: { success: false, error: 'Payment order changed during recovery. Retry or request manual review.' }
-      };
+
+    if (saved.rowCount !== 1) {
+      const latest = await pool.query(
+        'SELECT provider_order_id FROM payments WHERE id=$1 AND user_id=$2',
+        [payment.id, userId]
+      );
+      if (latest.rows[0]?.provider_order_id !== order.id) {
+        return {
+          status: 409,
+          body: { success: false, error: 'Payment order changed during recovery. Retry or request manual review.' }
+        };
+      }
     }
+  } catch {
+    return {
+      status: 503,
+      body: {
+        success: false,
+        code: 'PAYMENT_RECOVERY_PERSISTENCE_UNAVAILABLE',
+        receipt,
+        error: 'The provider order was found, but its recovery details could not be saved. Retry recovery later.'
+      }
+    };
   }
 
   return {
