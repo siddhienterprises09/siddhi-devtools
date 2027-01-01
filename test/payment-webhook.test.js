@@ -15,7 +15,7 @@ const event = {
 const rawBody = Buffer.from(JSON.stringify(event));
 const signature = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
 
-function makePool({ duplicate = false, alreadyVerified = false, amountPaise = 49900, currency = 'INR' } = {}) {
+function makePool({ duplicate = false, alreadyVerified = false, paymentStatus = null, amountPaise = 49900, currency = 'INR' } = {}) {
   const calls = [];
   const client = {
     async query(sql, params) {
@@ -35,7 +35,7 @@ function makePool({ duplicate = false, alreadyVerified = false, amountPaise = 49
       if (q.includes('FROM payments p JOIN users u')) {
         return { rowCount: 1, rows: [{
           id: '7', user_id: '9', amount_paise: amountPaise, currency,
-          status: alreadyVerified ? 'verified' : 'pending', provider_payment_id: alreadyVerified ? 'pay_123abc' : null, email: 'buyer@example.test'
+          status: paymentStatus || (alreadyVerified ? 'verified' : 'pending'), provider_payment_id: (paymentStatus === 'verified' || alreadyVerified) ? 'pay_123abc' : null, email: 'buyer@example.test'
         }] };
       }
       if (q.startsWith('UPDATE payments SET status=')) return { rowCount: 1, rows: [] };
@@ -133,7 +133,25 @@ function makePool({ duplicate = false, alreadyVerified = false, amountPaise = 49
     assert.equal(oldPricePool.calls.some(x => x.q.includes('INSERT INTO subscriptions')), false);
     assert.equal(oldPricePool.calls.some(x => x.q.includes('INSERT INTO payment_email_outbox')), false);
   }
+  // Historical failed/refunded payment rows must still be durably recorded for manual review.
+  for (const paymentStatus of ['failed', 'refunded']) {
+    const historicalPool = makePool({ paymentStatus, amountPaise: 19900 });
+    const historical = await handleRazorpayWebhook({
+      pool: historicalPool.pool, rawBody: oldPriceBody, signature: oldPriceSignature,
+      secret, eventId: 'evt_old_price_' + paymentStatus
+    });
+    assert.equal(historical.status, 200);
+    assert.equal(historical.body.manualReviewRequired, true);
+    assert.equal(historical.body.reconciliationRecorded, true);
+    const insert = historicalPool.calls.find(x => x.q.includes('INSERT INTO payment_reconciliation_cases'));
+    assert.ok(insert, 'historical ' + paymentStatus + ' payment must be recorded');
+    assert.equal(insert.params[10], paymentStatus);
+    assert.ok(historicalPool.calls.some(x => x.q === 'COMMIT'));
+    assert.equal(historicalPool.calls.some(x => x.q.includes('INSERT INTO subscriptions')), false);
+    assert.equal(historicalPool.calls.some(x => x.q.includes('UPDATE payments SET status=')), false);
+  }
   console.log('PASS: Superseded-price webhook payments never trigger subscription activation');
+
 
   const mismatchEvent = {
     ...event,
