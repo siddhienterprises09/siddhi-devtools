@@ -907,6 +907,8 @@ const server = http.createServer(async (req, res) => {
       '/api/auth/login',
       '/api/auth/logout',
       '/api/auth/me',
+      '/api/auth/verify',
+      '/api/auth/resend-verification',
       '/api/payments/webhook'
     ].includes(url.pathname)
   ) {
@@ -1285,6 +1287,16 @@ const server = http.createServer(async (req, res) => {
 
       if (url.pathname === '/api/auth/register') {
         const result = await auth.register(dbPool, body.email, body.password);
+        return send(res, result.status, result);
+      }
+
+      if (url.pathname === '/api/auth/verify') {
+        const result = await auth.verifyEmail(dbPool, body.token);
+        return send(res, result.status, result);
+      }
+
+      if (url.pathname === '/api/auth/resend-verification') {
+        const result = await auth.resendVerification(dbPool, body.email);
         return send(res, result.status, result);
       }
 
