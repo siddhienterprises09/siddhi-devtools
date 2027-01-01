@@ -117,9 +117,10 @@ function makePool({ duplicate = false, alreadyVerified = false } = {}) {
     const calls = [];
     const client = {
       async query(sql, params = []) {
-        const q = String(sql).replace(/\\s+/g, ' ').trim();
+        const q = String(sql).replace(/\s+/g, ' ').trim();
         calls.push({ q, params });
         if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(q)) return { rowCount: null, rows: [] };
+        if (q.includes('INSERT INTO payment_webhook_events')) return { rowCount: 1, rows: [{ event_id: params[0] }] };
         if (q.startsWith('SELECT p.id,p.user_id FROM payments p')) {
           return { rowCount: 1, rows: [{ id: '7', user_id: '9' }] };
         }
