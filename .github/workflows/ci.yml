@@ -50,6 +50,55 @@ jobs:
       - name: Run test suite
         run: npm test
 
+  postgres-migration:
+    name: PostgreSQL schema migration checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: devmate
+          POSTGRES_PASSWORD: devmate_ci_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devmate -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Apply schema to a legacy database and verify idempotency
+        env:
+          PGPASSWORD: devmate_ci_password
+        run: |
+          set -euo pipefail
+          psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_legacy"
+          psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, email_verified BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())" \
+            -c "CREATE TABLE payments (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, provider TEXT NOT NULL DEFAULT 'razorpay', provider_order_id TEXT UNIQUE, provider_payment_id TEXT UNIQUE, amount_paise BIGINT NOT NULL CHECK (amount_paise > 0), currency TEXT NOT NULL DEFAULT 'INR', status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
+          psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -f database/schema.sql
+          psql -h localhost -U devmate -d devmate_legacy -v ON_ERROR_STOP=1 -f database/schema.sql
+          psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT column_name FROM information_schema.columns WHERE table_name='payments' AND column_name='provider_receipt'" | grep -qx provider_receipt
+          psql -h localhost -U devmate -d devmate_legacy -Atc "SELECT column_name FROM information_schema.columns WHERE table_name='users' AND column_name='role'" | grep -qx role
+      - name: Refuse duplicate historical payment receipts without changing data
+        env:
+          PGPASSWORD: devmate_ci_password
+        run: |
+          set -euo pipefail
+          psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_duplicates"
+          psql -h localhost -U devmate -d devmate_duplicates -v ON_ERROR_STOP=1 -f database/schema.sql
+          psql -h localhost -U devmate -d devmate_duplicates -v ON_ERROR_STOP=1 -c "DROP INDEX idx_payments_provider_receipt_unique"
+          psql -h localhost -U devmate -d devmate_duplicates -v ON_ERROR_STOP=1 -c "INSERT INTO users (email,password_hash) VALUES ('migration-test@example.invalid','test-hash')"
+          psql -h localhost -U devmate -d devmate_duplicates -v ON_ERROR_STOP=1 -c "INSERT INTO payments (user_id,provider_receipt,amount_paise) VALUES (1,'duplicate-receipt',49900),(1,'duplicate-receipt',49900)"
+          if psql -h localhost -U devmate -d devmate_duplicates -v ON_ERROR_STOP=1 -f database/schema.sql; then
+            echo "Expected migration to reject duplicate historical receipts."
+            exit 1
+          fi
+          test "$(psql -h localhost -U devmate -d devmate_duplicates -Atc "SELECT COUNT(*) FROM payments WHERE provider_receipt='duplicate-receipt'")" = "2"
+
   dependency-audit:
     name: Runtime dependency security audit
     runs-on: ubuntu-latest
@@ -79,7 +128,7 @@ jobs:
           cache: npm
       - name: Run customer Windows installer from an external working directory
         shell: cmd
-        run: cd /d "%RUNNER_TEMP%" && echo.|"%GITHUB_WORKSPACE%\install-windows.cmd"
+        run: cd /d "%RUNNER_TEMP%" && echo.|"%GITHUB_WORKSPACE%\\install-windows.cmd"
       - name: Run test suite on Windows
         run: npm test
       - name: Verify loopback-only server binding
@@ -87,7 +136,7 @@ jobs:
         run: |
           $env:HOST = "127.0.0.1"
           $env:PORT = "3218"
-          $server = Start-Process -FilePath "node" -ArgumentList "server.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\devmate-ci-out.log" -RedirectStandardError "$env:TEMP\devmate-ci-err.log"
+          $server = Start-Process -FilePath "node" -ArgumentList "server.js" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\\devmate-ci-out.log" -RedirectStandardError "$env:TEMP\\devmate-ci-err.log"
           try {
             $ready = $false
             for ($i = 0; $i -lt 40; $i++) {
