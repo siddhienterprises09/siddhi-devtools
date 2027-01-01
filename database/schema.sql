@@ -196,16 +196,27 @@ CREATE TABLE IF NOT EXISTS payment_refunds (
 CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment
   ON payment_refunds(payment_id, status);
 
-DO $$
-DECLARE constraint_row RECORD;
+DO $
 BEGIN
-  FOR constraint_row IN
-    SELECT conname FROM pg_constraint
-    WHERE conrelid = 'subscriptions'::regclass AND contype = 'c'
-      AND pg_get_constraintdef(oid) ILIKE '%status%'
-  LOOP
-    EXECUTE format('ALTER TABLE subscriptions DROP CONSTRAINT %I', constraint_row.conname);
-  END LOOP;
-  ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_status_check
-    CHECK (status IN ('inactive','active','cancelled','expired','suspended'));
-END $$;
+  -- The original inline status CHECK is named subscriptions_status_check.
+  -- Replace only that known legacy constraint; preserve every unrelated CHECK.
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'subscriptions'::regclass
+      AND conname = 'subscriptions_status_check'
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) NOT ILIKE '%suspended%'
+  ) THEN
+    ALTER TABLE subscriptions DROP CONSTRAINT subscriptions_status_check;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'subscriptions'::regclass
+      AND conname = 'subscriptions_status_check'
+      AND contype = 'c'
+  ) THEN
+    ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_status_check
+      CHECK (status IN ('inactive','active','cancelled','expired','suspended'));
+  END IF;
+END $;

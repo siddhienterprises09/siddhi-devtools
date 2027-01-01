@@ -19,6 +19,7 @@ const { hasActiveProSubscription, findActiveProSubscription } = require('./secur
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
 const { handleRazorpayWebhook } = require('./payments/webhook-service');
+const { queueProActivation } = require('./payments/activation-service');
 const { startEmailWorker } = require('./payments/email-worker');
 let stopPaymentEmailWorker = () => {};
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
@@ -189,7 +190,7 @@ function send(res, status, data) {
 }
 
 function rateLimit(req, res) {
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = getClientIp(req);
   const now = Date.now();
   let record = requests.get(ip);
 
@@ -1168,7 +1169,14 @@ const server = http.createServer(async (req, res) => {
       const client = await dbPool.connect();
       try {
         await client.query('BEGIN');
-        await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [paymentUser.id]);
+        const lockedUser = await client.query(
+          'SELECT id,email FROM users WHERE id=$1 FOR UPDATE',
+          [paymentUser.id]
+        );
+        const activationEmail = lockedUser.rows[0]?.email;
+        if (typeof activationEmail !== 'string' || !activationEmail) {
+          throw new Error('Payment owner email is unavailable for activation receipt.');
+        }
         const locked = await client.query(
           'SELECT status,provider_payment_id,amount_paise,currency FROM payments WHERE id=$1 AND user_id=$2 FOR UPDATE',
           [payment.id,paymentUser.id]
@@ -1198,15 +1206,11 @@ const server = http.createServer(async (req, res) => {
         );
         if (updated.rowCount !== 1) throw new Error('Payment update failed.');
 
-        await client.query(
-          `INSERT INTO subscriptions(user_id,payment_id,plan,status,starts_at,expires_at)
-           SELECT $1,$2,'pro','active',
-             GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),
-             GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days'
-           FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'
-           ON CONFLICT (payment_id) WHERE payment_id IS NOT NULL DO NOTHING`,
-          [paymentUser.id,payment.id]
-        );
+        await queueProActivation(client, {
+          userId: paymentUser.id,
+          paymentId: payment.id,
+          email: activationEmail
+        });
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(()=>{});

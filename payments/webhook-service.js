@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { queueProActivation } = require('./activation-service');
 
 function validSignature(rawBody, signature, secret) {
   if (!Buffer.isBuffer(rawBody) || typeof signature !== 'string' ||
@@ -143,20 +144,11 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
         await client.query('ROLLBACK');
         return { status: 409, body: { success: false, error: 'Payment state changed; retry webhook.' } };
       }
-      await client.query(
-        `INSERT INTO subscriptions(user_id,payment_id,plan,status,starts_at,expires_at)
-         SELECT $1,$2,'pro','active',s.start_at,s.start_at + INTERVAL '30 days'
-         FROM (SELECT GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())) AS start_at
-               FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active') s
-         ON CONFLICT (payment_id) WHERE payment_id IS NOT NULL DO NOTHING`,
-        [row.user_id, row.id]
-      );
-      await client.query(
-        `INSERT INTO payment_email_outbox(payment_id,user_id,email,template)
-         VALUES ($1,$2,$3,'pro-activated')
-         ON CONFLICT (payment_id,template) DO NOTHING`,
-        [row.id, row.user_id, row.email]
-      );
+      await queueProActivation(client, {
+        userId: row.user_id,
+        paymentId: row.id,
+        email: row.email
+      });
       await client.query('COMMIT');
       return { status: 200, body: { success: true, activated: true, emailQueued: true } };
     }

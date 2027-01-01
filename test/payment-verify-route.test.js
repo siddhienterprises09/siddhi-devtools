@@ -150,7 +150,13 @@ async function run() {
       [userId]
     );
     assert.equal(activeSubscriptions.rows[0].count, 1);
-    console.log('PASS: stale-price rejection, successful captured-payment activation and concurrent duplicate verification.');
+    const activationEmails = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM payment_email_outbox WHERE payment_id=$1 AND template='pro-activated'",
+      [validInserted.rows[0].id]
+    );
+    assert.equal(activationEmails.rows[0].count, 1,
+      'browser-first payment verification must queue the activation email in the same transaction');
+    console.log('PASS: stale-price rejection, successful captured-payment activation, activation email outbox and concurrent duplicate verification.');
   } finally {
     if (child && child.exitCode === null) {
       child.kill();

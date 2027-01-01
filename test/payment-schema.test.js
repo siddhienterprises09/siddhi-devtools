@@ -24,5 +24,12 @@ assert.match(schema, /CREATE TABLE IF NOT EXISTS payment_refunds/,
   'refund identifiers and amounts must be durably recorded');
 assert.match(schema, /'suspended'/,
   'subscription schema must support dispute suspension');
+const statusMigration = schema.slice(schema.lastIndexOf('DO $'));
+assert.match(statusMigration, /conname = 'subscriptions_status_check'/,
+  'status migration must target only the known legacy constraint');
+assert.doesNotMatch(statusMigration, /FOR\s+constraint_row\s+IN|pg_get_constraintdef\(oid\)\s+ILIKE\s+'%status%'/i,
+  'status migration must not drop unrelated subscription CHECK constraints');
+assert.match(statusMigration, /NOT ILIKE '%suspended%'/,
+  'status migration should preserve an already-updated status constraint');
 
 console.log('PASS: payment receipt and refund/dispute schema guards are present.');
