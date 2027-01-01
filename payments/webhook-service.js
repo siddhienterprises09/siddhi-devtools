@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { queueProActivation } = require('./activation-service');
+const { isCurrentProPrice } = require('./order-service');
 
 function validSignature(rawBody, signature, secret) {
   if (!Buffer.isBuffer(rawBody) || typeof signature !== 'string' ||
@@ -141,6 +142,21 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
       if (row.status !== 'pending') {
         await client.query('ROLLBACK');
         return { status: 409, body: { success: false, error: 'Payment is not pending.' } };
+      }
+      // A captured payment for a superseded Pro price must never grant the
+      // current subscription. Record the event as handled so provider retries
+      // do not loop; leave the payment pending for explicit reconciliation.
+      if (!isCurrentProPrice(row)) {
+        await client.query('COMMIT');
+        return {
+          status: 200,
+          body: {
+            success: true,
+            activated: false,
+            manualReviewRequired: true,
+            code: 'PAYMENT_PRICE_REQUIRES_RECONCILIATION'
+          }
+        };
       }
       const updated = await client.query(
         `UPDATE payments SET status='verified',provider_payment_id=$1
