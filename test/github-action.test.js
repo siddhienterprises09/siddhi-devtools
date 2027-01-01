@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const isAllowedPackageVersion = require('../action/package-version');
+const { writeOutput } = require('../action');
 
 const root = path.join(__dirname, '..');
 const metadata = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
@@ -22,6 +23,19 @@ assert.doesNotMatch(action, /shell:\s*true/);
 assert.match(action, /crypto\.randomBytes\(16\)/);
 assert.match(action, /while \(text\.includes\(delimiter\)\)/);
 assert.match(action, /isAllowedPackageVersion\(version\)/);
+
+
+const tempDirectory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'devmate-action-test-'));
+try {
+  const outputFile = path.join(tempDirectory, 'github-output');
+  writeOutput('diagnosis', 'First line\\nSecond line', outputFile);
+  const written = fs.readFileSync(outputFile, 'utf8');
+  const match = written.match(/^diagnosis<<([A-Za-z0-9_]+)\\nFirst line\\nSecond line\\n\\1\\n$/);
+  assert.ok(match, 'writeOutput should write a valid GitHub multiline output record');
+  assert.ok(match[1].startsWith('DEVMATE_'), 'output delimiter should use the DevMate prefix');
+} finally {
+  fs.rmSync(tempDirectory, { recursive: true, force: true });
+}
 
 for (const accepted of [
   'latest',
