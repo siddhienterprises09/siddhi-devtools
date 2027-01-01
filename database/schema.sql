@@ -58,7 +58,7 @@ ADD COLUMN IF NOT EXISTS provider_receipt TEXT;
 
 -- Detect historical receipt collisions before enforcing uniqueness. Do not
 -- silently delete or rewrite payment records during startup migrations.
-DO $
+DO $$
 DECLARE
     duplicate_receipt_count BIGINT;
 BEGIN
@@ -76,10 +76,11 @@ BEGIN
             'Payment receipt migration blocked: % duplicate receipt value(s) exist. Resolve historical duplicates before retrying startup.',
             duplicate_receipt_count;
     END IF;
-END $;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique
     ON payments(provider_receipt);
+
 -- DevMate Admin Role (safe additive migration)
 ALTER TABLE users
 ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
