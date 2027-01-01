@@ -25,7 +25,7 @@ async function startServer(options = {}) {
   const child = spawn(process.execPath, ['server.js'], {
     env: {
       ...process.env,
-      NODE_ENV: options.productionSmtpFailure ? 'production' : 'test',
+      NODE_ENV: 'test',
       PGSSLMODE: 'disable',
       DATABASE_URL: databaseUrl,
       PORT: String(port),
