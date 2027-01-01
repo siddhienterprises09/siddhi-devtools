@@ -39,4 +39,14 @@ async function consumeRateLimit(pool, key, limit, windowMs) {
   return count <= limit;
 }
 
-module.exports = { consumeRateLimit };
+async function cleanupRateLimitCounters(pool) {
+  if (!pool || typeof pool.query !== 'function') {
+    throw new Error('Rate-limit cleanup requires PostgreSQL.');
+  }
+  const result = await pool.query(
+    "DELETE FROM rate_limit_counters WHERE updated_at < NOW() - INTERVAL '24 hours'"
+  );
+  return Number(result && result.rowCount || 0);
+}
+
+module.exports = { consumeRateLimit, cleanupRateLimitCounters };

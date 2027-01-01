@@ -12,7 +12,7 @@ const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
 const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
-const { consumeRateLimit } = require('./security/rate-limit');
+const { consumeRateLimit, cleanupRateLimitCounters } = require('./security/rate-limit');
 const { getClientIp } = require('./security/client-ip');
 const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
@@ -2143,9 +2143,21 @@ async function initializeDatabase() {
   }
 }
 
+let rateLimitCleanupTimer = null;
+
 async function startServer() {
   try {
     await initializeDatabase();
+    if (dbPool) {
+      const cleanupRateLimits = () => {
+        cleanupRateLimitCounters(dbPool).catch(error => {
+          console.error('Rate-limit counter cleanup failed:', error.message);
+        });
+      };
+      cleanupRateLimits();
+      rateLimitCleanupTimer = setInterval(cleanupRateLimits, 6 * 60 * 60 * 1000);
+      rateLimitCleanupTimer.unref?.();
+    }
   } catch (error) {
     console.error(
       'PostgreSQL initialization failed; server will not start:',
@@ -2182,6 +2194,7 @@ async function shutdown(signal) {
   console.log('DevMate shutdown requested:', signal);
   server.close(async () => {
     try {
+      if (rateLimitCleanupTimer) clearInterval(rateLimitCleanupTimer);
       await stopPaymentEmailWorker();
       if (dbPool) await dbPool.end();
       process.exitCode = 0;

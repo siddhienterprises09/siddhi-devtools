@@ -45,7 +45,7 @@ function smtpConfig() {
   if (port !== 465 && port !== 587) return null;
   const secure = port === 465;
   const from = process.env.SMTP_FROM || user;
-  if (/[\\r\\n]/.test(host + user + from)) return null;
+  if (/[\r\n]/.test(host + user + from)) return null;
 
   return {
     host,
