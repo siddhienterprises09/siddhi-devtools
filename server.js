@@ -12,6 +12,8 @@ const { createSmartFixEngine } = require('./bin/smart-fix');
 const { Pool } = require('pg');
 const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
+const { consumeRateLimit } = require('./security/rate-limit');
+const { getClientIp } = require('./security/client-ip');
 const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
@@ -1372,6 +1374,36 @@ const server = http.createServer(async (req, res) => {
 
       if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
         return send(res, 415, { success: false, error: 'Use application/json.' });
+      }
+
+      // Apply a route-specific shared PostgreSQL limit to every public
+      // authentication POST endpoint, including registration, verification
+      // and resend. Fail closed if shared protection is unavailable.
+      const authIp = getClientIp(req);
+      const authPolicy = url.pathname === '/api/auth/register'
+        ? { limit: 5, windowMs: 15 * 60 * 1000 }
+        : url.pathname === '/api/auth/resend-verification'
+          ? { limit: 3, windowMs: 60 * 1000 }
+          : { limit: 20, windowMs: 60 * 1000 };
+      try {
+        const allowed = await consumeRateLimit(
+          dbPool,
+          'auth-route:' + url.pathname + ':' + authIp,
+          authPolicy.limit,
+          authPolicy.windowMs
+        );
+        if (!allowed) {
+          return send(res, 429, {
+            success: false,
+            error: 'Too many requests. Please try again later.'
+          });
+        }
+      } catch (error) {
+        console.error('Authentication rate-limit check failed:', error.message);
+        return send(res, 503, {
+          success: false,
+          error: 'Account protection is temporarily unavailable. Please try again.'
+        });
       }
 
       if (!rateLimit(req, res)) return;
