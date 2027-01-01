@@ -1,0 +1,23 @@
+name: DevMate Error Doctor
+description: Diagnose Node.js and npm error text or a saved log with Siddhi DevTools.
+author: Siddhi Enterprises
+
+inputs:
+  error-text:
+    description: Error text to diagnose. Use this or log-file.
+    required: false
+  log-file:
+    description: Path to an existing log file in the GitHub workspace. Use this or error-text.
+    required: false
+  package-version:
+    description: siddhi-devtools npm version or dist-tag to run.
+    required: false
+    default: latest
+
+outputs:
+  diagnosis:
+    description: DevMate diagnostic output.
+
+runs:
+  using: node24
+  main: action/index.js

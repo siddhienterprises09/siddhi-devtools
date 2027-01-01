@@ -1,0 +1,76 @@
+name: Phase 3 CI
+
+on:
+  push:
+    branches:
+      - main
+      - feat/phase-3-customer-acquisition
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on Node.js ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22, 24]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Validate package contents
+        run: npm pack --dry-run
+
+  action-smoke:
+    name: GitHub Action smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run local DevMate Action with safe sample error
+        id: devmate
+        uses: ./
+        with:
+          error-text: "Cannot find module express"
+
+      - name: Verify diagnostic output
+        env:
+          DIAGNOSIS: ${{ steps.devmate.outputs.diagnosis }}
+        run: |
+          test -n "$DIAGNOSIS"
+          echo "DevMate Action returned diagnostic output."
+
+      - name: Create safe sample log
+        run: printf 'Error: Cannot find module express\n' > devmate-sample.log
+
+      - name: Run DevMate Action with workspace log file
+        id: devmate-log
+        uses: ./
+        with:
+          log-file: devmate-sample.log
+
+      - name: Verify log-file diagnosis output
+        env:
+          DIAGNOSIS: ${{ steps.devmate-log.outputs.diagnosis }}
+        run: |
+          test -n "$DIAGNOSIS"
+          echo "DevMate Action processed a workspace log file."
