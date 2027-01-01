@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const auth = require('../auth');
+const nodemailer = require('nodemailer');
 
 async function run() {
   let storedPasswordHash;
@@ -77,6 +78,46 @@ async function run() {
     assert.equal(invalidSmtp.status, 503);
     assert.equal(productionDbCalls, 0);
     console.log('PASS: Production registration fails closed when SMTP configuration is invalid');
+
+    process.env.SMTP_PORT = '587';
+    process.env.SMTP_HOST = 'smtp.example.com';
+    process.env.SMTP_USER = 'mailer@example.com';
+    process.env.SMTP_FROM = 'DevMate <mailer@example.com>';
+    process.env.SMTP_PASS = 'test-password-not-used';
+    process.env.APP_BASE_URL = 'https://devmate.example.com';
+
+    const validConfig = auth.smtpConfig();
+    assert.ok(validConfig, 'ordinary valid SMTP configuration should be accepted');
+    for (const [key, value] of [
+      ['SMTP_HOST', 'smtp.example.com\\r\\nX-Injected: yes'],
+      ['SMTP_USER', 'mailer@example.com\\nX-Injected: yes'],
+      ['SMTP_FROM', 'DevMate <mailer@example.com>\\rX-Injected: yes']
+    ]) {
+      const previous = process.env[key];
+      process.env[key] = value;
+      assert.equal(auth.smtpConfig(), null, key + ' must reject CR/LF characters');
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+    console.log('PASS: SMTP config accepts ordinary values and rejects CR/LF in host, username and sender');
+
+    const originalCreateTransport = nodemailer.createTransport;
+    let verifyCalls = 0;
+    nodemailer.createTransport = () => ({
+      async verify() { verifyCalls++; throw new Error('simulated SMTP authentication failure'); },
+      close() {}
+    });
+    try {
+      const smtpFailure = await auth.register(
+        productionPool, 'smtp-auth-failure@example.com', 'correct-horse-battery-staple'
+      );
+      assert.equal(verifyCalls, 1);
+      assert.equal(smtpFailure.status, 503);
+      assert.equal(productionDbCalls, 0);
+      console.log('PASS: Production registration fails closed when SMTP connection/authentication verification fails');
+    } finally {
+      nodemailer.createTransport = originalCreateTransport;
+    }
   } finally {
     for (const key of productionEnvKeys) {
       if (previousProductionEnv[key] === undefined) delete process.env[key];
