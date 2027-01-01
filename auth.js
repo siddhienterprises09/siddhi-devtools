@@ -387,11 +387,75 @@ async function logout(pool, req, res) {
   return { status: 200, success: true };
 }
 
+
+const CLI_TOKEN_DAYS = 30;
+
+function bearerToken(req) {
+  const header = String(req.headers.authorization || '');
+  const match = header.match(/^Bearer (sdv_[a-f0-9]{64})$/i);
+  return match ? match[1] : null;
+}
+
+async function createCliToken(pool, user, label = 'Siddhi CLI') {
+  if (!user || !user.id) throw new Error('Authenticated user is required.');
+  const token = 'sdv_' + crypto.randomBytes(32).toString('hex');
+  const expiresAt = new Date(Date.now() + CLI_TOKEN_DAYS * 86400000);
+  const safeLabel = typeof label === 'string'
+    ? label.trim().replace(/[\\r\\n\\t]/g, ' ').slice(0, 60) || 'Siddhi CLI'
+    : 'Siddhi CLI';
+
+  await pool.query(
+    `INSERT INTO api_tokens (user_id, token_hash, token_prefix, label, expires_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [user.id, hashToken(token), token.slice(0, 12), safeLabel, expiresAt]
+  );
+
+  return { token, expiresAt };
+}
+
+async function currentCliUser(pool, req) {
+  const token = bearerToken(req);
+  if (!token) return null;
+
+  const result = await pool.query(
+    `UPDATE api_tokens t
+     SET last_used_at = NOW()
+     FROM users u
+     WHERE t.user_id = u.id
+       AND t.token_hash = $1
+       AND t.revoked_at IS NULL
+       AND t.expires_at > NOW()
+     RETURNING u.id, u.email, u.role, t.id AS token_id`,
+    [hashToken(token)]
+  );
+
+  return result.rows[0] || null;
+}
+
+async function revokeCliToken(pool, req) {
+  const token = bearerToken(req);
+  if (!token) return { status: 401, success: false, error: 'A valid CLI bearer token is required.' };
+
+  const result = await pool.query(
+    `UPDATE api_tokens SET revoked_at = NOW()
+     WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()
+     RETURNING id`,
+    [hashToken(token)]
+  );
+
+  return result.rowCount
+    ? { status: 200, success: true }
+    : { status: 401, success: false, error: 'CLI token is invalid, expired or already revoked.' };
+}
+
 module.exports = {
   register,
   login,
   currentUser,
   logout,
   verifyEmail,
-  resendVerification
+  resendVerification,
+  createCliToken,
+  currentCliUser,
+  revokeCliToken
 };
