@@ -202,6 +202,45 @@ async function run() {
   assert.match(unknownResend.message, /If verification is required/);
   console.log('PASS: Resend response does not disclose whether an account exists');
 
+  const recentResendQueries = [];
+  const recentResendClient = {
+    async query(sql, values = []) {
+      recentResendQueries.push({ sql, values });
+      if (sql.includes('SELECT id FROM email_verification_tokens')) return { rows: [{ id: '77' }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const recentResend = await auth.resendVerification({
+    async query() {
+      return { rows: [{ id: '41', email: 'tester@example.com', email_verified: false, verification_required: true }] };
+    },
+    async connect() { return recentResendClient; }
+  }, 'tester@example.com');
+  assert.equal(recentResend.status, 200);
+  assert.ok(recentResendQueries.some(item => item.sql.includes("created_at > NOW() - INTERVAL '60 seconds'")));
+  assert.ok(recentResendQueries.some(item => item.sql === 'ROLLBACK'));
+  assert.ok(!recentResendQueries.some(item => item.sql.includes('INSERT INTO email_verification_tokens')));
+  console.log('PASS: Verification resend enforces a transactional 60-second per-account cooldown');
+
+  const availableResendQueries = [];
+  const availableResendClient = {
+    async query(sql, values = []) { availableResendQueries.push({ sql, values }); return { rows: [] }; },
+    release() {}
+  };
+  const availableResend = await auth.resendVerification({
+    async query() {
+      return { rows: [{ id: '41', email: 'tester@example.com', email_verified: false, verification_required: true }] };
+    },
+    async connect() { return availableResendClient; }
+  }, 'tester@example.com');
+  assert.equal(availableResend.status, 200);
+  assert.ok(availableResendQueries.some(item => item.sql.includes('SELECT id FROM users WHERE id = $1 FOR UPDATE')));
+  assert.ok(availableResendQueries.some(item => item.sql.includes('INSERT INTO email_verification_tokens')));
+  assert.ok(availableResendQueries.some(item => item.sql === 'COMMIT'));
+  console.log('PASS: Verification resend issues a fresh token after the cooldown expires');
+
+
   console.log('All DevMate authentication tests passed.');
 }
 

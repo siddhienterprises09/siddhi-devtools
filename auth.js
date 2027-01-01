@@ -143,12 +143,30 @@ function checkLoginRate(ip) {
   return entry.count <= MAX_LOGIN_ATTEMPTS;
 }
 
-async function issueVerification(pool, userId, email) {
+async function issueVerification(pool, userId, email, options = {}) {
   const token = crypto.randomBytes(32).toString('hex');
+  const enforceCooldown = options.enforceCooldown === true;
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
+
+    // Serialize resend attempts for this account before checking the cooldown.
+    if (enforceCooldown) {
+      await client.query(
+        'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+        [userId]
+      );
+      const recent = await client.query(
+        'SELECT id FROM email_verification_tokens WHERE user_id = $1 AND created_at > NOW() - INTERVAL \'60 seconds\' FOR UPDATE',
+        [userId]
+      );
+      if (recent.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+    }
+
     await client.query(
       'DELETE FROM email_verification_tokens WHERE user_id = $1',
       [userId]
@@ -166,6 +184,7 @@ async function issueVerification(pool, userId, email) {
   }
 
   await sendVerificationEmail(email, token);
+  return true;
 }
 
 async function register(pool, email, password) {
@@ -297,7 +316,8 @@ async function resendVerification(pool, email) {
 
   if (user && user.verification_required && !user.email_verified) {
     try {
-      await issueVerification(pool, user.id, user.email);
+      // Enforce a transactional per-account cooldown across app instances.
+      await issueVerification(pool, user.id, user.email, { enforceCooldown: true });
     } catch (error) {
       console.error('Verification resend failed:', error.message);
       return { status: 503, error: 'Email could not be sent. Please try again later.' };
