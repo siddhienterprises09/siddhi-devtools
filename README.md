@@ -135,6 +135,49 @@ Planned areas of improvement include:
 - Additional developer productivity features.
 - DevMate Pro hosted subscription offering.
 
+
+## Troubleshooting Guides
+
+Use these focused guides to investigate common developer errors:
+
+- [Fix npm ERESOLVE dependency conflicts](docs/guides/npm-eresolve-dependency-conflict.md)
+- [Fix Node.js Cannot Find Module errors](docs/guides/nodejs-module-not-found.md)
+- [Troubleshoot Android Gradle build failures](docs/guides/android-gradle-build-failed.md)
+
+Each guide explains common causes, a review-first troubleshooting sequence, and how to start with DevMate's CLI Doctor. The guides provide diagnostic starting points, not guaranteed fixes.
+
+## Use DevMate in GitHub Actions
+
+DevMate includes a local composite-free JavaScript Action definition at the repository root. Reference the repository at a reviewed release tag or commit SHA:
+
+```yaml
+name: Diagnose build log
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Diagnose with DevMate
+        uses: siddhienterprises09/siddhi-devtools@<reviewed-commit-sha>
+        with:
+          log-file: build.log
+```
+
+Alternatively, supply error text:
+
+```yaml
+      - name: Diagnose error text
+        uses: siddhienterprises09/siddhi-devtools@<reviewed-commit-sha>
+        with:
+          error-text: "npm ERR! ERESOLVE unable to resolve dependency tree"
+```
+
+Provide exactly one of `error-text` or `log-file`. A log file must be a regular file inside the GitHub workspace. The Action runs the published npm CLI using the selected `package-version` (default: `latest`); use a reviewed, immutable release reference for reproducible workflows. DevMate diagnosis is advisory and does not apply code changes.
+
 ## DevMate Pro
 
 **Coming Soon**
