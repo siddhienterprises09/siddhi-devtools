@@ -29,9 +29,21 @@ function smtpConfig() {
     return null;
   }
 
-  if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+  const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  const localDevelopmentUrl = parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  const secureProductionUrl = parsed.protocol === 'https:' &&
+    !parsed.username && !parsed.password && !parsed.search && !parsed.hash;
+
+  if (production ? !secureProductionUrl : !(secureProductionUrl || localDevelopmentUrl)) {
     return null;
   }
+
+  // Restrict SMTP submission to implicit TLS (465) or mandatory STARTTLS (587).
+  if (port !== 465 && port !== 587) return null;
+  const secure = port === 465;
+  const from = process.env.SMTP_FROM || user;
+  if (/[\\r\\n]/.test(host + user + from)) return null;
 
   return {
     host,
@@ -39,8 +51,8 @@ function smtpConfig() {
     user,
     pass,
     baseUrl: parsed.origin,
-    from: process.env.SMTP_FROM || user,
-    secure: process.env.SMTP_SECURE === 'true' || port === 465
+    from,
+    secure
   };
 }
 
@@ -49,6 +61,8 @@ function createMailer(config) {
     host: config.host,
     port: config.port,
     secure: config.secure,
+    requireTLS: !config.secure,
+    tls: { minVersion: 'TLSv1.2' },
     auth: { user: config.user, pass: config.pass },
     connectionTimeout: 10000,
     greetingTimeout: 10000,
@@ -143,12 +157,30 @@ function checkLoginRate(ip) {
   return entry.count <= MAX_LOGIN_ATTEMPTS;
 }
 
-async function issueVerification(pool, userId, email) {
+async function issueVerification(pool, userId, email, options = {}) {
   const token = crypto.randomBytes(32).toString('hex');
+  const enforceCooldown = options.enforceCooldown === true;
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
+
+    if (enforceCooldown) {
+      // Serialize resends across app instances without taking the user row lock.
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('devmate-email-verification:' || $1::text, 0))",
+        [userId]
+      );
+      const recent = await client.query(
+        'SELECT id FROM email_verification_tokens WHERE user_id = $1 AND created_at > NOW() - INTERVAL \'60 seconds\' FOR UPDATE',
+        [userId]
+      );
+      if (recent.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+    }
+
     await client.query(
       'DELETE FROM email_verification_tokens WHERE user_id = $1',
       [userId]
@@ -166,6 +198,7 @@ async function issueVerification(pool, userId, email) {
   }
 
   await sendVerificationEmail(email, token);
+  return true;
 }
 
 async function register(pool, email, password) {
@@ -297,7 +330,8 @@ async function resendVerification(pool, email) {
 
   if (user && user.verification_required && !user.email_verified) {
     try {
-      await issueVerification(pool, user.id, user.email);
+      // Enforce a transactional per-account cooldown across app instances.
+      await issueVerification(pool, user.id, user.email, { enforceCooldown: true });
     } catch (error) {
       console.error('Verification resend failed:', error.message);
       return { status: 503, error: 'Email could not be sent. Please try again later.' };
