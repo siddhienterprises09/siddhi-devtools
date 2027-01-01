@@ -48,6 +48,9 @@
     "README.md",
     "LICENSE",
     "render.yaml",
-    "!README.md.before-professional-update.bak"
+    "!README.md.before-professional-update.bak",
+    "security/**",
+    "payments/**",
+    "database/migrations/**"
   ]
 }
