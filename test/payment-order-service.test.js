@@ -109,6 +109,16 @@ async function run() {
           if (sql.includes('SELECT id,provider_receipt')) {
             return { rows: [{ id: 77, provider_receipt: pendingReceipt, amount_paise: 49900, currency: 'INR' }] };
           }
+          if (sql.includes('SELECT id,provider_order_id,provider_receipt')) {
+            return { rows: [{
+              id: 77,
+              provider_order_id: null,
+              provider_receipt: pendingReceipt,
+              amount_paise: 49900,
+              currency: 'INR',
+              status: 'pending'
+            }] };
+          }
           if (sql.includes('INSERT INTO payments')) {
             insertedRecords++;
             return { rows: [{ id: 78 }] };
