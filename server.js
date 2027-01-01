@@ -1129,13 +1129,7 @@ const server = http.createServer(async (req, res) => {
       if (a.length !== b.length || !crypto.timingSafeEqual(a,b))
         return send(res,400,{success:false,error:'Signature verification failed.'});
 
-      if (payment.status === 'verified') {
-        if (payment.provider_payment_id !== paymentId)
-          return send(res,409,{success:false,error:'Order already used.'});
-        return send(res,200,{success:true,alreadyVerified:true,plan:'pro',days:30});
-      }
-
-      if (!isCurrentProPrice(payment)) {
+      if (payment.status !== 'verified' && !isCurrentProPrice(payment)) {
         return send(res,409,{
           success:false,
           code:'PAYMENT_ORDER_PRICE_CHANGED',
@@ -1193,10 +1187,19 @@ const server = http.createServer(async (req, res) => {
           });
         }
         if (current.status === 'verified') {
-          await client.query('ROLLBACK');
-          if (current.provider_payment_id === paymentId)
-            return send(res,200,{success:true,alreadyVerified:true,plan:'pro',days:30});
-          return send(res,409,{success:false,error:'Order already used.'});
+          if (current.provider_payment_id !== paymentId) {
+            await client.query('ROLLBACK');
+            return send(res,409,{success:false,error:'Order already used.'});
+          }
+          await queueProActivation(client, {
+            userId: paymentUser.id,
+            paymentId: payment.id,
+            email: activationEmail
+          });
+          await client.query('COMMIT');
+          return send(res,200,{
+            success:true,alreadyVerified:true,emailQueued:true,plan:'pro',days:30
+          });
         }
 
         const updated = await client.query(
