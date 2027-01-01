@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const isAllowedPackageVersion = require('./package-version');
 
 function writeOutput(name, value) {
   const outputFile = process.env.GITHUB_OUTPUT;
@@ -33,7 +34,7 @@ function main() {
     return;
   }
 
-  if (!/^(?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?|[A-Za-z][A-Za-z0-9._-]{0,49})$/.test(version)) {
+  if (!isAllowedPackageVersion(version)) {
     fail('package-version must be a valid npm version or a named dist-tag (letters, numbers, dot, underscore, hyphen).');
     return;
   }
