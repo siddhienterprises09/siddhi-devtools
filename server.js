@@ -14,7 +14,7 @@ const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
 const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
-const { createPaymentOrder, recoverPaymentOrder } = require('./payments/order-service');
+const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -1062,6 +1062,14 @@ const server = http.createServer(async (req, res) => {
         if (payment.provider_payment_id !== paymentId)
           return send(res,409,{success:false,error:'Order already used.'});
         return send(res,200,{success:true,alreadyVerified:true,plan:'pro',days:30});
+      }
+
+      if (!isCurrentProPrice(payment)) {
+        return send(res,409,{
+          success:false,
+          code:'PAYMENT_ORDER_PRICE_CHANGED',
+          error:'This pending payment uses an older amount or currency and cannot activate the current Pro plan; contact support for reconciliation.'
+        });
       }
 
       let remote;
