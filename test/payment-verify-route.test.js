@@ -6,16 +6,16 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
+const { assertPaymentTestDatabase } = require('./payment-test-database-guard');
 
 const databaseUrl = process.env.PAYMENT_VERIFY_TEST_DATABASE_URL;
 const expectedDatabase = process.env.PAYMENT_VERIFY_TEST_EXPECTED_DATABASE;
 if (!databaseUrl || !expectedDatabase) throw new Error('Dedicated payment verification test database settings are required.');
-const parsedDatabase = new URL(databaseUrl).pathname.slice(1);
-if (parsedDatabase !== expectedDatabase || !/_tests?$/i.test(expectedDatabase)) {
+if (!/^[a-z0-9_]+$/i.test(expectedDatabase) || !/_tests?$/i.test(expectedDatabase)) {
   throw new Error('Refusing to run payment verification test against an unexpected database.');
 }
 
-const pool = new Pool({ connectionString: databaseUrl, max: 3 });
+const pool = new Pool({ connectionString: databaseUrl, max: 1 });
 const port = 3239;
 const baseUrl = `http://127.0.0.1:${port}`;
 const keyId = 'rzp_test_route_ci';
@@ -40,6 +40,13 @@ async function waitForServer() {
 
 async function run() {
   try {
+    await assertPaymentTestDatabase({
+      pool,
+      connectionString: databaseUrl,
+      expectedDatabase,
+      allowDestructive: process.env.PAYMENT_VERIFY_TEST_ALLOW_SCHEMA,
+      label: 'payment verification schema test'
+    });
     const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
     await pool.query(schema);
     child = spawn(process.execPath, ['server.js'], {
