@@ -1,13 +1,13 @@
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const { spawn } = require("node:child_process");
+const AdmZip = require("adm-zip");
 
 const PORT = 3217;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 let server;
-let ACCESS_KEY;
+const ACCESS_KEY = "b".repeat(64);
 
 async function waitForServer() {
   for (let i = 0; i < 40; i++) {
@@ -32,19 +32,66 @@ async function postDiagnose(log, environment = "Auto Detect", contentType = "app
   });
 }
 
+async function assertDatabaseStartupFailureStopsServer() {
+  const missingDatabaseEnv = { ...process.env, PORT: String(PORT + 2), HOST: "127.0.0.1", NODE_ENV: "production", DEVMATE_ACCESS_KEY: "a".repeat(64) };
+  delete missingDatabaseEnv.DATABASE_URL;
+  delete missingDatabaseEnv.RENDER;
+  const missingDatabaseServer = spawn(process.execPath, ["server.js"], {
+    env: missingDatabaseEnv,
+    stdio: "ignore"
+  });
+  const missingDatabaseExitCode = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      missingDatabaseServer.kill();
+      reject(new Error("Server did not exit when production DATABASE_URL was missing"));
+    }, 5000);
+    missingDatabaseServer.once("error", error => { clearTimeout(timer); reject(error); });
+    missingDatabaseServer.once("close", code => { clearTimeout(timer); resolve(code); });
+  });
+  assert.equal(missingDatabaseExitCode, 1, "Production server must refuse to start without DATABASE_URL");
+  console.log("PASS: Production startup requires DATABASE_URL");
+
+  const failedServer = spawn(process.execPath, ["server.js"], {
+    env: {
+      ...process.env,
+      PORT: String(PORT + 1),
+      HOST: "127.0.0.1",
+      DATABASE_URL: "postgres://devmate_test:invalid@127.0.0.1:1/devmate_test",
+      DEVMATE_ACCESS_KEY: "a".repeat(64)
+    },
+    stdio: "ignore"
+  });
+
+  const exitCode = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      failedServer.kill();
+      reject(new Error("Server did not exit after database initialization failure"));
+    }, 5000);
+
+    failedServer.once("error", error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    failedServer.once("close", code => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+
+  assert.equal(exitCode, 1, "Server must exit when configured database initialization fails");
+  console.log("PASS: Database initialization failure prevents server startup");
+}
+
 async function runTests() {
+  await assertDatabaseStartupFailureStopsServer();
+
   server = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", DEVMATE_ACCESS_KEY: ACCESS_KEY },
     stdio: "ignore"
   });
 
   try {
     await waitForServer();
-    ACCESS_KEY = fs.readFileSync('.devmate-access-key', 'utf8').trim();
-    if (!/^[a-f0-9]{64}$/i.test(ACCESS_KEY)) {
-      throw new Error('Invalid DevMate access key for tests');
-    }
-
     // 1. Health endpoint
     {
       const response = await fetch(`${BASE_URL}/api/health`);
@@ -233,6 +280,72 @@ async function runTests() {
 
       assert.equal(data.environment, "Node/npm");
       console.log("PASS: Environment preservation");
+    }
+
+    // 17. Project Creator ZIP templates
+    for (const template of ["basic", "express", "professional"]) {
+      const response = await fetch(BASE_URL + "/api/project/create-zip", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Origin": BASE_URL,
+          "X-DevMate-Key": ACCESS_KEY
+        },
+        body: JSON.stringify({ projectName: "sample-project", template })
+      });
+
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type") || "", /application\/zip/);
+      assert.match(response.headers.get("content-disposition") || "", /sample-project\.zip/);
+
+      const zip = new AdmZip(Buffer.from(await response.arrayBuffer()));
+      const packageEntry = zip.getEntry("sample-project/package.json");
+      const appEntry = zip.getEntry("sample-project/index.js");
+      const readmeEntry = zip.getEntry("sample-project/README.md");
+      assert.ok(packageEntry, template + " package.json missing");
+      assert.ok(appEntry, template + " index.js missing");
+      assert.ok(readmeEntry, template + " README missing");
+
+      const pkg = JSON.parse(packageEntry.getData().toString("utf8"));
+      const app = appEntry.getData().toString("utf8");
+      assert.equal(pkg.name, "sample-project");
+      if (template === "basic") assert.equal(pkg.dependencies, undefined);
+      if (template === "express") assert.equal(pkg.dependencies.express, "^4.21.2");
+      if (template === "professional") {
+        assert.equal(pkg.dependencies.express, "^4.21.2");
+        assert.equal(pkg.dependencies.helmet, "^8.0.0");
+        assert.equal(pkg.dependencies.dotenv, "^16.4.7");
+      }
+      assert.ok(app.includes("Hello from") || app.includes("express"));
+      console.log("PASS: Project Creator " + template + " ZIP");
+    }
+
+    // 18. Project Creator request validation
+    {
+      const invalidName = await fetch(BASE_URL + "/api/project/create-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": BASE_URL,
+          "X-DevMate-Key": ACCESS_KEY },
+        body: JSON.stringify({ projectName: "../unsafe", template: "basic" })
+      });
+      assert.equal(invalidName.status, 400);
+
+      const invalidTemplate = await fetch(BASE_URL + "/api/project/create-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": BASE_URL,
+          "X-DevMate-Key": ACCESS_KEY },
+        body: JSON.stringify({ projectName: "safe-name", template: "unknown" })
+      });
+      assert.equal(invalidTemplate.status, 400);
+
+      const invalidOrigin = await fetch(BASE_URL + "/api/project/create-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Origin": "https://attacker.example",
+          "X-DevMate-Key": ACCESS_KEY },
+        body: JSON.stringify({ projectName: "safe-name", template: "basic" })
+      });
+      assert.equal(invalidOrigin.status, 403);
+      console.log("PASS: Project Creator validation and origin protection");
     }
 
     console.log("\nAll DevMate v1.2 backend tests passed.");

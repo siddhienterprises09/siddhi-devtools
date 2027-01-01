@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS payments (
     provider TEXT NOT NULL DEFAULT 'razorpay',
     provider_order_id TEXT UNIQUE,
     provider_payment_id TEXT UNIQUE,
+    provider_receipt TEXT,
     amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
     currency TEXT NOT NULL DEFAULT 'INR',
     status TEXT NOT NULL DEFAULT 'pending'
@@ -50,6 +51,36 @@ CREATE INDEX IF NOT EXISTS idx_subscriptions_user
 
 CREATE INDEX IF NOT EXISTS idx_payments_user
     ON payments(user_id);
+
+-- Safe additive migration for databases created before payment recovery.
+ALTER TABLE payments
+ADD COLUMN IF NOT EXISTS provider_receipt TEXT;
+
+-- Detect historical receipt collisions before enforcing uniqueness. Do not
+-- silently delete or rewrite payment records during startup migrations.
+DO $$
+DECLARE
+    duplicate_receipt_count BIGINT;
+BEGIN
+    SELECT COUNT(*) INTO duplicate_receipt_count
+    FROM (
+        SELECT provider_receipt
+        FROM payments
+        WHERE provider_receipt IS NOT NULL
+        GROUP BY provider_receipt
+        HAVING COUNT(*) > 1
+    ) AS duplicate_receipts;
+
+    IF duplicate_receipt_count > 0 THEN
+        RAISE EXCEPTION
+            'Payment receipt migration blocked: % duplicate receipt value(s) exist. Resolve historical duplicates before retrying startup.',
+            duplicate_receipt_count;
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique
+    ON payments(provider_receipt);
+
 -- DevMate Admin Role (safe additive migration)
 ALTER TABLE users
 ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';

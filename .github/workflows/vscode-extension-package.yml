@@ -1,0 +1,44 @@
+name: DevMate VS Code Extension Package
+
+on:
+  push:
+    branches:
+      - devmate-enhancement-2026-12
+    paths:
+      - "vscode-extension/**"
+      - ".github/workflows/vscode-extension-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build VSIX preview
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate extension manifest and entry point
+        working-directory: vscode-extension
+        run: |
+          node --check extension.js
+          node -e "const p=require('./package.json'); if (!p.name || !p.publisher || !p.version || !p.engines?.vscode || !p.main || !p.contributes?.commands?.length) process.exit(1); console.log('Extension manifest valid.')"
+
+      - name: Package VSIX preview
+        working-directory: vscode-extension
+        run: npx --yes @vscode/vsce package --no-dependencies
+
+      - name: Upload VSIX preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: DevMate-VS-Code-Extension-Preview
+          path: vscode-extension/*.vsix
+          if-no-files-found: error
+          retention-days: 14

@@ -11,20 +11,41 @@ const VERSION = require('../package.json').version;
 const args = process.argv.slice(2);
 const command = args[0] === '--help' || args[0] === '-h' ? 'help' : args[0] === '--version' || args[0] === '-v' ? 'version' : args[0];
 
-const npmCliPath = path.join(
-  path.dirname(process.execPath),
-  'node_modules',
-  'npm',
-  'bin',
-  'npm-cli.js'
-);
+const npmCliCandidates = [
+  process.env.npm_execpath,
+  path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.resolve(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.resolve(path.dirname(process.execPath), '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
+  '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/local/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/share/nodejs/npm/bin/npm-cli.js'
+].filter(Boolean);
+
+const npmCliPath = npmCliCandidates.find(candidate => {
+  try {
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+});
 
 function runNpmCli(npmArgs, options = {}) {
-  return spawnSync(
-    process.execPath,
-    [npmCliPath, ...npmArgs],
-    options
-  );
+  if (npmCliPath) {
+    return spawnSync(process.execPath, [npmCliPath, ...npmArgs], options);
+  }
+
+  // On POSIX, npm is an executable script and can be launched without a shell.
+  // Windows installations normally provide npm-cli.js beside node.exe.
+  if (process.platform !== 'win32') {
+    return spawnSync('npm', npmArgs, options);
+  }
+
+  return {
+    status: 1,
+    stdout: '',
+    stderr: 'npm CLI was not found. Reinstall Node.js with npm or repair the npm installation.'
+  };
 }
 
 function runNpm(npmArgs, capture = false) {
@@ -434,11 +455,74 @@ switch (command) {
     readDoctorInput(args.slice(1));
     break;
 
-  case 'create': {    const name = args[1];    const template = (args[2] || 'basic').toLowerCase();    const templates = {      basic: {        'index.js': 'console.log("Welcome to your project!");\n',        'README.md': '# ' + name + '\n\nBasic Node.js project.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      },      express: {        'index.js': 'const express = require("express");\nconst app = express();\napp.use(express.json());\napp.get("/", (req, res) => res.json({ message: "API running" }));\napp.listen(process.env.PORT || 3000);\n',        'README.md': '# ' + name + '\n\nExpress API starter.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      },      professional: {        'index.js': 'function main() {\n  console.log("Professional project ready");\n}\n\nmain();\n',        'README.md': '# ' + name + '\n\nProfessional Node.js starter.\n',        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'      }    };    if (!name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name) || !templates[template]) {      console.error('Usage: siddhi create <name> [basic|express|professional]');      process.exitCode = 1;      break;    }    const dir = path.resolve(name);    if (fs.existsSync(dir)) {      console.error('Folder already exists: ' + dir);      process.exitCode = 1;      break;    }    const pkg = {      name: name.toLowerCase(),      version: '1.0.0',      main: 'index.js',      scripts: { start: 'node index.js' },      dependencies: template === 'express' ? { express: '^5.1.0' } : {}    };    fs.mkdirSync(dir);    try {      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');      for (const [file, content] of Object.entries(templates[template])) {        fs.writeFileSync(path.join(dir, file), content);      }    } catch (error) {      fs.rmSync(dir, { recursive: true, force: true });      throw error;    }    console.log('Created ' + template + ' project: ' + name);    break;  }  case 'init': {
+  case 'create': {
+    const name = args[1];
+    const template = (args[2] || 'basic').toLowerCase();
+    const templates = {
+      basic: {
+        'index.js': 'console.log("Welcome to your project!");\n',
+        'README.md': '# ' + name + '\n\nBasic Node.js project.\n',
+        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'
+      },
+      express: {
+        'index.js': 'const express = require("express");\nconst app = express();\napp.use(express.json());\napp.get("/", (req, res) => res.json({ message: "API running" }));\napp.listen(process.env.PORT || 3000);\n',
+        'README.md': '# ' + name + '\n\nExpress API starter.\n',
+        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'
+      },
+      professional: {
+        'index.js': 'require("dotenv").config();\nconst express = require("express");\nconst helmet = require("helmet");\nconst app = express();\napp.use(helmet());\napp.use(express.json());\napp.get("/api/health", (req, res) => res.json({ status: "ok" }));\napp.listen(process.env.PORT || 3000);\n',
+        'README.md': '# ' + name + '\n\nProfessional Express API starter.\n',
+        '.gitignore': 'node_modules/\n.env\n.DS_Store\n'
+      }
+    };
+
+    if (!name || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name) || !templates[template]) {
+      console.error('Usage: siddhi create <name> [basic|express|professional]');
+      process.exitCode = 1;
+      break;
+    }
+
+    const dir = path.resolve(name);
+    if (fs.existsSync(dir)) {
+      console.error('Folder already exists: ' + dir);
+      process.exitCode = 1;
+      break;
+    }
+
+    const pkg = {
+      name: name.toLowerCase(),
+      version: '1.0.0',
+      private: true,
+      main: 'index.js',
+      scripts: { start: 'node index.js' },
+      dependencies: template === 'express'
+        ? { express: '^4.21.2' }
+        : template === 'professional'
+          ? { express: '^4.21.2', helmet: '^8.0.0', dotenv: '^16.4.7' }
+          : undefined
+    };
+
+    fs.mkdirSync(dir);
+    try {
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+      for (const [file, fileContent] of Object.entries(templates[template])) {
+        fs.writeFileSync(path.join(dir, file), fileContent);
+      }
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw error;
+    }
+
+    console.log('Created ' + template + ' project: ' + name);
+    console.log('Next step: cd ' + name + ' && npm install && npm start');
+    break;
+  }
+
+  case 'init': {
     const name = args[1];
 
-    if (!name) {
-      console.error('Usage: siddhi init <project-name>');
+    if (!name || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name)) {
+      console.error('Usage: siddhi init <project-name> (use 1-40 letters, numbers, hyphens or underscores)');
       process.exitCode = 1;
       break;
     }
@@ -451,7 +535,7 @@ switch (command) {
       break;
     }
 
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir);
 
     const pkg = {
       name,

@@ -18,6 +18,16 @@ function createSmartFixEngine(options = {}) {
     return crypto.createHash('sha256').update(data).digest('hex');
   }
 
+  // lstatSync detects dangling symlinks; existsSync does not.
+  function lstatOrNull(target) {
+    try {
+      return fs.lstatSync(target);
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   function token() {
     return crypto.randomBytes(32).toString('hex');
   }
@@ -129,9 +139,9 @@ function createSmartFixEngine(options = {}) {
     for (let i = 0; i < parts.length; i++) {
       current = path.join(current, parts[i]);
 
-      if (fs.existsSync(current)) {
-        const stat = fs.lstatSync(current);
+      const stat = lstatOrNull(current);
 
+      if (stat) {
         if (stat.isSymbolicLink()) {
           throw new Error('Symbolic links are not allowed');
         }
@@ -391,11 +401,32 @@ function createSmartFixEngine(options = {}) {
         }
       }
 
-      throw new Error(
+      if (restorationErrors > 0) {
+        // Preserve the original snapshots so the existing guarded rollback
+        // path can retry recovery instead of losing the only recovery data.
+        applied.set(transactionId, {
+          root: item.root,
+          userId: item.userId,
+          backups,
+          createdAt: Date.now()
+        });
+      }
+
+      const failure = new Error(
         'Apply failed; automatic restoration attempted. ' +
         'Restoration errors: ' + restorationErrors + '. ' +
+        (restorationErrors > 0
+          ? 'Retry recovery with transaction ' + transactionId + '. '
+          : '') +
         error.message
       );
+
+      if (restorationErrors > 0) {
+        failure.transactionId = transactionId;
+        failure.recoveryAvailable = true;
+      }
+
+      throw failure;
     }
   }
 
@@ -408,36 +439,73 @@ function createSmartFixEngine(options = {}) {
 
     checkRoot(transaction.root);
 
-    // Verify all current files before restoring any.
-    for (const backup of transaction.backups) {
+    // Preflight every path before changing anything. A missing file is
+    // accepted only when its original state was also missing.
+    const states = transaction.backups.map(backup => {
       const target = resolveSafe(transaction.root, backup.path);
+      const stat = lstatOrNull(target);
 
-      if (!fs.existsSync(target)) {
-        throw new Error('File missing; rollback stopped: ' + backup.path);
-      }
-
-      const stat = fs.lstatSync(target);
-
-      if (!stat.isFile() || stat.isSymbolicLink()) {
+      if (stat && (stat.isSymbolicLink() || !stat.isFile())) {
         throw new Error('Unsafe rollback target: ' + backup.path);
       }
 
-      const current = fs.readFileSync(target);
+      const current = stat ? fs.readFileSync(target) : null;
+      const currentHash = current === null ? null : hash(current);
+      const beforeHash = backup.content === null ? null : hash(backup.content);
 
-      if (hash(current) !== backup.appliedHash) {
+      const alreadyRestored = backup.content === null
+        ? stat === null
+        : stat !== null && currentHash === beforeHash;
+      const stillApplied = stat !== null && currentHash === backup.appliedHash;
+
+      if (!alreadyRestored && !stillApplied) {
         throw new Error(
           'File changed after apply; rollback stopped: ' + backup.path
         );
       }
-    }
 
-    for (const backup of transaction.backups) {
-      const target = resolveSafe(transaction.root, backup.path);
+      return { backup, target, alreadyRestored };
+    });
+
+    // Restore only files still in their applied state. Keep the transaction
+    // until every file is restored so a partial failure can be retried.
+    for (const state of states) {
+      if (state.alreadyRestored) continue;
+
+      const { backup, target } = state;
+      const stat = lstatOrNull(target);
+
+      if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+        throw new Error('Unsafe or missing rollback target: ' + backup.path);
+      }
+
+      if (hash(fs.readFileSync(target)) !== backup.appliedHash) {
+        throw new Error(
+          'File changed before rollback restore: ' + backup.path
+        );
+      }
 
       if (backup.content === null) {
         fs.unlinkSync(target);
       } else {
         atomicWrite(target, backup.content);
+      }
+
+      const restoredStat = lstatOrNull(target);
+
+      if (backup.content === null) {
+        if (restoredStat !== null) {
+          throw new Error('Rollback verification failed: ' + backup.path);
+        }
+      } else {
+        if (
+          !restoredStat ||
+          restoredStat.isSymbolicLink() ||
+          !restoredStat.isFile() ||
+          hash(fs.readFileSync(target)) !== hash(backup.content)
+        ) {
+          throw new Error('Rollback verification failed: ' + backup.path);
+        }
       }
     }
 
