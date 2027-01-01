@@ -31,9 +31,23 @@ function smtpConfig() {
     return null;
   }
 
-  if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+  const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  const localDevelopmentUrl = parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  const secureProductionUrl = parsed.protocol === 'https:' &&
+    !parsed.username && !parsed.password && !parsed.search && !parsed.hash;
+
+  if (production ? !secureProductionUrl : !(secureProductionUrl || localDevelopmentUrl)) {
     return null;
   }
+
+  // Use the standard submission ports only. Port 465 is implicit TLS;
+  // port 587 must negotiate STARTTLS. Never let SMTP_SECURE disable STARTTLS
+  // on a plaintext submission port.
+  if (port !== 465 && port !== 587) return null;
+  const secure = port === 465;
+  const from = process.env.SMTP_FROM || user;
+  if (/[\\r\\n]/.test(host + user + from)) return null;
 
   return {
     host,
@@ -41,8 +55,8 @@ function smtpConfig() {
     user,
     pass,
     baseUrl: parsed.origin,
-    from: process.env.SMTP_FROM || user,
-    secure: process.env.SMTP_SECURE === 'true' || port === 465
+    from,
+    secure
   };
 }
 
@@ -401,5 +415,7 @@ module.exports = {
   currentUser,
   logout,
   verifyEmail,
-  resendVerification
+  resendVerification,
+  smtpConfig,
+  createMailer
 };
