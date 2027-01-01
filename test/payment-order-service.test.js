@@ -134,6 +134,32 @@ async function run() {
   assert.equal(providerCalls, 1);
   assert.equal(insertedRecords, 0);
 
+  // Existing pending records from an older price must not be reused.
+  const stalePricePool = {
+    async connect() {
+      return {
+        async query(sql) {
+          if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+          if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+          if (sql.includes('SELECT id,provider_receipt')) {
+            return { rows: [{ id: 79, provider_receipt: pendingReceipt, amount_paise: 39900, currency: 'INR' }] };
+          }
+          throw new Error('Unexpected transaction query: ' + sql);
+        },
+        release() {}
+      };
+    },
+    async query() {
+      throw new Error('Stale pending price must be rejected before provider lookup.');
+    }
+  };
+  const stalePrice = await createPaymentOrder({
+    pool: stalePricePool, userId, keyId, keySecret: 'secret',
+    fetchImpl: async () => { throw new Error('Provider must not be called'); }
+  });
+  assert.equal(stalePrice.status, 409);
+  assert.equal(stalePrice.body.code, 'PAYMENT_ORDER_PRICE_CHANGED');
+
   const multipleMatches = await recoverPaymentOrder({
     pool: makePool({ id: 10, provider_order_id: null, amount_paise: 49900, currency: 'INR', status: 'pending' }),
     userId, receipt, keyId, keySecret: 'secret',
