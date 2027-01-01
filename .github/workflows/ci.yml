@@ -136,6 +136,15 @@ jobs:
           PAYMENT_TEST_ALLOW_DESTRUCTIVE: '1'
           PAYMENT_TEST_EXPECTED_DATABASE: devmate_payment_tests
         run: node test/payment-order-concurrency.test.js
+      - name: Create isolated payment verification test database
+        env:
+          PGPASSWORD: devmate_ci_password
+        run: psql -h localhost -U devmate -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE devmate_payment_verify_tests"
+      - name: Exercise stale-price payment verification endpoint
+        env:
+          PAYMENT_VERIFY_TEST_DATABASE_URL: postgres://devmate:devmate_ci_password@localhost:5432/devmate_payment_verify_tests
+          PAYMENT_VERIFY_TEST_EXPECTED_DATABASE: devmate_payment_verify_tests
+        run: node test/payment-verify-route.test.js
 
   dependency-audit:
     name: Runtime dependency security audit
