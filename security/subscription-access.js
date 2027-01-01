@@ -5,4 +5,8 @@ function hasActiveProSubscription(row, now = Date.now()) {
   const expiresAt = row.expires_at ? new Date(row.expires_at).getTime() : NaN;
   return Number.isFinite(startsAt) && Number.isFinite(expiresAt) && startsAt <= now && expiresAt > now;
 }
-module.exports = { hasActiveProSubscription };
+function findActiveProSubscription(rows, now = Date.now()) {
+  if (!Array.isArray(rows)) return null;
+  return rows.find(row => hasActiveProSubscription(row, now)) || null;
+}
+module.exports = { hasActiveProSubscription, findActiveProSubscription };
