@@ -66,7 +66,8 @@ WITH expired AS (
 )
 DELETE FROM rate_limit_counters AS counters
 USING expired
-WHERE counters.bucket_key = expired.bucket_key;
+WHERE counters.bucket_key = expired.bucket_key
+  AND counters.updated_at < NOW() - INTERVAL '48 hours';
 ```
 
 Repeat until zero rows are deleted. Schedule through the approved database maintenance mechanism; do not add an unreviewed application-side cleanup query to every request.
