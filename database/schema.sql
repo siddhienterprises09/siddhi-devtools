@@ -152,6 +152,37 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
   received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Durable operator queue for captured payments that cannot safely activate
+-- because their stored price has been superseded. The webhook event and case
+-- are committed atomically before the provider receives an acknowledgement.
+CREATE TABLE IF NOT EXISTS payment_reconciliation_cases (
+  id BIGSERIAL PRIMARY KEY,
+  event_id TEXT NOT NULL UNIQUE REFERENCES payment_webhook_events(event_id),
+  event_type TEXT NOT NULL,
+  payment_id BIGINT NOT NULL REFERENCES payments(id),
+  provider_order_id TEXT NOT NULL,
+  provider_payment_id TEXT NOT NULL,
+  stored_amount_paise BIGINT NOT NULL CHECK (stored_amount_paise > 0),
+  stored_currency TEXT NOT NULL,
+  provider_amount_paise BIGINT NOT NULL CHECK (provider_amount_paise > 0),
+  provider_currency TEXT NOT NULL,
+  expected_amount_paise BIGINT NOT NULL CHECK (expected_amount_paise > 0),
+  payment_status TEXT NOT NULL CHECK (payment_status IN ('pending','verified')),
+  reason_code TEXT NOT NULL,
+  review_status TEXT NOT NULL DEFAULT 'open'
+    CHECK (review_status IN ('open','in_review','resolved','closed')),
+  resolution_note TEXT,
+  reviewed_at TIMESTAMPTZ,
+  resolved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_open
+  ON payment_reconciliation_cases(review_status, created_at)
+  WHERE review_status IN ('open','in_review');
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_payment
+  ON payment_reconciliation_cases(payment_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS payment_email_outbox (
   id BIGSERIAL PRIMARY KEY,
   payment_id BIGINT NOT NULL REFERENCES payments(id),

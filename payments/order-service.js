@@ -430,4 +430,4 @@ async function recoverPaymentOrder({
   };
 }
 
-module.exports = { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice };
+module.exports = { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice, ORDER_AMOUNT_PAISE };

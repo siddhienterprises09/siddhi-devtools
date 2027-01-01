@@ -26,6 +26,9 @@ function makePool({ duplicate = false, alreadyVerified = false, amountPaise = 49
       if (q.includes('INSERT INTO payment_webhook_events')) {
         return { rowCount: duplicate ? 0 : 1, rows: duplicate ? [] : [{ event_id: 'evt_1' }] };
       }
+      if (q.includes('INSERT INTO payment_reconciliation_cases')) {
+        return { rowCount: 1, rows: [{ id: '44' }] };
+      }
       if (q.startsWith('SELECT p.id,p.user_id FROM payments p')) {
         return { rowCount: 1, rows: [{ id: '7', user_id: '9' }] };
       }
@@ -115,6 +118,15 @@ function makePool({ duplicate = false, alreadyVerified = false, amountPaise = 49
     assert.equal(oldPrice.status, 200);
     assert.equal(oldPrice.body.activated, false);
     assert.equal(oldPrice.body.manualReviewRequired, true);
+    assert.equal(oldPrice.body.reconciliationRecorded, true);
+    const reconciliationIndex = oldPricePool.calls.findIndex(x => x.q.includes('INSERT INTO payment_reconciliation_cases'));
+    const commitIndex = oldPricePool.calls.findIndex(x => x.q === 'COMMIT');
+    assert.ok(reconciliationIndex >= 0, 'stale-price payment must create a durable reconciliation case');
+    assert.ok(commitIndex > reconciliationIndex, 'reconciliation case must commit before webhook acknowledgement');
+    const reconciliationParams = oldPricePool.calls[reconciliationIndex].params;
+    assert.equal(reconciliationParams[0], alreadyVerified ? 'evt_old_price_verified' : 'evt_old_price_pending');
+    assert.equal(reconciliationParams[9], 49900, 'current expected price must be recorded');
+    assert.equal(reconciliationParams[11], 'stored_price_superseded');
     assert.equal(oldPrice.body.code, 'PAYMENT_PRICE_REQUIRES_RECONCILIATION');
     assert.ok(oldPricePool.calls.some(x => x.q === 'COMMIT'));
     assert.equal(oldPricePool.calls.some(x => x.q.startsWith('UPDATE payments SET status=')), false);
