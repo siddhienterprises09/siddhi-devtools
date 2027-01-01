@@ -30,6 +30,7 @@ async function createPaymentOrder({
   let receipt;
   let paymentRecordId;
   let existingPending = false;
+  let pendingPriceMismatch = false;
   try {
     await client.query('BEGIN');
     await client.query(
@@ -37,7 +38,7 @@ async function createPaymentOrder({
       [userId]
     );
     const pending = await client.query(
-      `SELECT id,provider_receipt
+      `SELECT id,provider_receipt,amount_paise,currency
        FROM payments
        WHERE user_id=$1 AND provider='razorpay' AND status='pending'
        ORDER BY created_at DESC,id DESC
@@ -49,6 +50,9 @@ async function createPaymentOrder({
       paymentRecordId = pending.rows[0].id;
       receipt = pending.rows[0].provider_receipt;
       existingPending = true;
+      pendingPriceMismatch =
+        Number(pending.rows[0].amount_paise) !== ORDER_AMOUNT_PAISE ||
+        pending.rows[0].currency !== 'INR';
       if (typeof receipt !== 'string' || !receipt) {
         throw new Error('Existing pending payment has no recovery receipt.');
       }
@@ -72,6 +76,17 @@ async function createPaymentOrder({
     throw error;
   } finally {
     client.release();
+  }
+
+  if (pendingPriceMismatch) {
+    return {
+      status: 409,
+      body: {
+        success: false,
+        code: 'PAYMENT_ORDER_PRICE_CHANGED',
+        error: 'An older pending payment uses a different amount or currency. It cannot be reused for the current Pro price; contact support for reconciliation.'
+      }
+    };
   }
 
   if (existingPending) {
@@ -319,14 +334,41 @@ async function recoverPaymentOrder({
     );
 
     if (saved.rowCount !== 1) {
+      // Verification may have committed after the initial pending read while
+      // the provider lookup was in flight. Re-read the complete state under a
+      // row lock before deciding whether this order is still recoverable.
       const latest = await pool.query(
-        'SELECT provider_order_id FROM payments WHERE id=$1 AND user_id=$2',
+        `SELECT status,provider_order_id
+         FROM payments
+         WHERE id=$1 AND user_id=$2
+         FOR UPDATE`,
         [payment.id, userId]
       );
-      if (latest.rows[0]?.provider_order_id !== order.id) {
+      if (latest.rows[0]?.status === 'verified') {
+        return {
+          status: 200,
+          body: {
+            success: true,
+            alreadyVerified: true,
+            completed: true,
+            code: 'PAYMENT_ALREADY_VERIFIED',
+            plan: 'pro',
+            days: 30
+          }
+        };
+      }
+      if (
+        latest.rows[0]?.status !== 'pending' ||
+        latest.rows[0]?.provider_order_id !== order.id
+      ) {
         return {
           status: 409,
-          body: { success: false, error: 'Payment order changed during recovery. Retry or request manual review.' }
+          body: {
+            success: false,
+            code: 'PAYMENT_ORDER_NOT_RECOVERABLE',
+            paymentStatus: latest.rows[0]?.status || 'missing',
+            error: 'Payment state changed during recovery. Retry or request manual review.'
+          }
         };
       }
     }
