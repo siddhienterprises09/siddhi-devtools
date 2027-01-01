@@ -47,6 +47,7 @@ const MAX_UNCOMPRESSED = 30 * 1024 * 1024;
 const MAX_FILE_SIZE = 1024 * 1024;
 
 const { consumeRateLimit } = require('./security/rate-limit');
+const { getClientIp } = require('./security/client-ip');
 const RATE_LIMIT = 30;
 const RATE_WINDOW = 60 * 1000;
 
@@ -183,24 +184,31 @@ function send(res, status, data) {
 }
 
 async function rateLimit(req, res) {
-  const forwarded = process.env.RENDER === 'true'
-    ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-    : '';
-  const remote = req.socket.remoteAddress || 'unknown';
-  const ip = forwarded && /^[0-9a-fA-F:.]+$/.test(forwarded) ? forwarded : remote;
-  const allowed = dbPool
-    ? await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW)
-    : true;
+  try {
+    const ip = getClientIp(req);
+    // Local desktop mode may run without PostgreSQL. Production startup is
+    // separately gated on a healthy database before the listener is opened.
+    const allowed = dbPool
+      ? await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW)
+      : true;
 
-  if (!allowed) {
-    send(res, 429, {
+    if (!allowed) {
+      send(res, 429, {
+        success: false,
+        error: 'Rate limit exceeded. Please try again later.'
+      });
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error('API rate-limit check failed:', error.message);
+    send(res, 503, {
       success: false,
-      error: 'Rate limit exceeded. Please try again later.'
+      error: 'Request protection is temporarily unavailable. Please try again.'
     });
     return false;
   }
-
-  return true;
 }
 
 function openWindowsPicker(kind, initialDirectory) {
