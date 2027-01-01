@@ -1,0 +1,28 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
+const duplicateGuard = schema.indexOf('-- Refuse to build the unique index');
+const uniqueIndex = schema.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique');
+assert.notEqual(duplicateGuard, -1, 'migration must detect duplicate non-NULL receipts');
+assert.ok(uniqueIndex > duplicateGuard, 'duplicate preflight must run before unique index creation');
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /provider_receipt IS NOT NULL/);
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /RAISE EXCEPTION/);
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /DO\s+\$\$\s*BEGIN[\s\S]*?END\s+\$\$;/,
+  'duplicate preflight must use valid PostgreSQL dollar-quoted DO block delimiters');
+assert.doesNotMatch(schema.slice(duplicateGuard, uniqueIndex), /\b(?:DELETE|UPDATE)\s+payments\b/i,
+  'migration must never silently modify existing payment records');
+
+assert.match(schema, /ADD COLUMN IF NOT EXISTS payment_id BIGINT REFERENCES payments\(id\)/,
+  'subscriptions must link Pro entitlements to their originating payment');
+assert.match(schema, /CREATE TABLE IF NOT EXISTS payment_disputes/,
+  'dispute lifecycle must be durably recorded');
+assert.match(schema, /CREATE TABLE IF NOT EXISTS payment_refunds/,
+  'refund identifiers and amounts must be durably recorded');
+assert.match(schema, /'suspended'/,
+  'subscription schema must support dispute suspension');
+
+console.log('PASS: payment receipt and refund/dispute schema guards are present.');

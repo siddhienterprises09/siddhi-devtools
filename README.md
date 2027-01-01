@@ -45,6 +45,8 @@ siddhi version
 siddhi help
 ```
 
+To connect the CLI, sign in to your DevMate account in the browser, open **My Account → CLI Access**, generate a token, then run `siddhi login` and paste the token at the hidden prompt. Use `siddhi whoami` to check account status and `siddhi logout` to revoke the token. Treat the token like a password; do not share or commit it.
+
 ### CLI Commands
 | Command | Description |
 |---|---|
@@ -54,6 +56,9 @@ siddhi help
 | siddhi health | Check project health |
 | siddhi doctor [log-file] | Diagnose an error log |
 | siddhi doctor --text <error> | Diagnose supplied error text |
+| siddhi login | Sign in to DevMate using a hidden token prompt |
+| siddhi whoami | Show the signed-in account and subscription status |
+| siddhi logout | Revoke the current CLI token |
 | siddhi init <project-name> | Create a basic Node.js starter project |
 | siddhi create <name> [basic\|express\|professional] | Create a project from a selected starter template |
 | siddhi install <package> | Install an npm package |

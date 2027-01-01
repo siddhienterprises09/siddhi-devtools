@@ -73,6 +73,93 @@ function runNpm(npmArgs, capture = false) {
   return null;
 }
 
+function credentialPath() {
+  return path.join(os.homedir(), '.siddhi-devtools', 'credentials.json');
+}
+
+function readCliToken() {
+  const envToken = process.env.SIDDHI_API_TOKEN;
+  if (envToken) return envToken;
+  const file = credentialPath();
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return typeof data.token === 'string' ? data.token : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCliToken(token) {
+  if (!/^sdv_[a-f0-9]{64}$/i.test(token)) {
+    throw new Error('Invalid token format. A DevMate CLI token should begin with sdv_.');
+  }
+  const dir = path.dirname(credentialPath());
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(credentialPath(), JSON.stringify({ token }) + '\n', { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(credentialPath(), 0o600);
+  else {
+    const identity = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
+    const icacls = spawnSync('icacls', [credentialPath(), '/inheritance:r', '/grant:r', `${identity}:(F)`], { encoding: 'utf8', windowsHide: true });
+    if (icacls.status !== 0) throw new Error('Could not restrict CLI credential file permissions. Use SIDDHI_API_TOKEN instead.');
+  }
+}
+
+
+function promptForToken() {
+  if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== 'function') {
+    return Promise.reject(new Error('Run siddhi login in an interactive terminal so the token can be entered without echo.'));
+  }
+  return new Promise((resolve, reject) => {
+    let value = '';
+    const input = process.stdin;
+    const wasRaw = input.isRaw;
+    process.stdout.write('Paste DevMate CLI token (input hidden): ');
+    input.setRawMode(true);
+    input.resume();
+    const onData = chunk => {
+      for (const char of chunk.toString('utf8')) {
+        if (char === '\u0003') {
+          cleanup();
+          process.stdout.write('\n');
+          reject(new Error('Login cancelled.'));
+          return;
+        }
+        if (char === '\r' || char === '\n') {
+          cleanup();
+          process.stdout.write('\n');
+          resolve(value.trim());
+          return;
+        }
+        if (char === '\u007f' || char === '\b') {
+          value = value.slice(0, -1);
+        } else if (char >= ' ' && char <= '~') {
+          value += char;
+        }
+      }
+    };
+    function cleanup() {
+      input.removeListener('data', onData);
+      input.setRawMode(Boolean(wasRaw));
+      input.pause();
+    }
+    input.on('data', onData);
+  });
+}
+
+async function cliAccount(action, token) {
+  const base = (process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com').replace(/\/$/, '');
+  const headers = { Authorization: 'Bearer ' + token };
+  const response = await fetch(base + (action === 'logout' ? '/api/cli/revoke' : '/api/cli/me'), {
+    method: action === 'logout' ? 'POST' : 'GET',
+    headers
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'DevMate authentication failed (HTTP ' + response.status + ').');
+  }
+  return data;
+}
+
 function help() {
   console.log(`
 Siddhi DevTools v${VERSION}
@@ -84,7 +171,11 @@ Commands:
   siddhi health
   siddhi doctor [log-file]
   siddhi doctor --text <error>
-  siddhi init <project-name>\n  siddhi create <name> [basic|express|professional]
+  siddhi login
+  siddhi whoami
+  siddhi logout
+  siddhi init <project-name>
+  siddhi create <name> [basic|express|professional]
   siddhi install <package>
   siddhi uninstall <package>
   siddhi list
@@ -432,7 +523,67 @@ function readDoctorInput(doctorArgs) {
   process.exitCode = 1;
 }
 
-switch (command) {
+;(async () => {
+ switch (command) {
+  case 'login': {
+    if (args[1]) {
+      console.error('For security, do not pass tokens as command-line arguments (they may be saved in shell history).');
+      console.error('Run siddhi login and paste the token at the hidden prompt.');
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      const token = await promptForToken();
+      const account = await cliAccount('whoami', token);
+      saveCliToken(token);
+      console.log('Signed in as ' + account.user.email + ' (' + account.subscription.plan.toUpperCase() + ').');
+      console.log('CLI token saved in your user profile.');
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    break;
+  }
+
+  case 'whoami': {
+    const token = readCliToken();
+    if (!token) {
+      console.error('Not signed in. Run: siddhi login');
+      process.exitCode = 1;
+      break;
+    }
+    try {
+      const account = await cliAccount('whoami', token);
+      console.log('Signed in as ' + account.user.email);
+      console.log('Plan: ' + account.subscription.plan.toUpperCase());
+      console.log('Pro active: ' + (account.subscription.isPro ? 'Yes' : 'No'));
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    break;
+  }
+
+  case 'logout': {
+    const token = readCliToken();
+    if (token) {
+      try {
+        await cliAccount('logout', token);
+        console.log('CLI token revoked on the server.');
+      } catch (error) {
+        console.error('Server revocation could not be confirmed: ' + error.message);
+        console.error('Local credentials were kept so you can retry revocation.');
+        process.exitCode = 1;
+        break;
+      }
+    }
+    try { fs.unlinkSync(credentialPath()); } catch {}
+    console.log('Local CLI credentials removed.');
+    break;
+  }
+
+
+
   case 'help':
   case undefined:
     help();
@@ -592,4 +743,5 @@ switch (command) {
     console.error(`Unknown command: ${command}`);
     help();
     process.exitCode = 1;
-}
+ }
+})();

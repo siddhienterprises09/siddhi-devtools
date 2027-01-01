@@ -420,6 +420,22 @@ footer {
     <button type="button" class="secondary" id="resendVerificationBtn">Resend verification email</button>
   </div>
 
+  <section id="cliAccessPanel" class="hidden" aria-labelledby="cliAccessHeading">
+    <h3 id="cliAccessHeading">CLI Access</h3>
+    <p>Generate a CLI token for your signed-in account. Copy it once and enter it at the hidden prompt in your terminal.</p>
+    <label for="cliTokenLabel">Device label (optional)</label>
+    <input id="cliTokenLabel" type="text" maxlength="60" autocomplete="off" placeholder="My development PC">
+    <button type="button" class="secondary" id="generateCliTokenBtn">Generate CLI Token</button>
+    <p id="cliTokenMessage" role="status" aria-live="polite"></p>
+    <div id="cliTokenResult" class="hidden">
+      <label for="cliTokenValue">Your new CLI token — shown once</label>
+      <input id="cliTokenValue" type="password" readonly autocomplete="off">
+      <button type="button" class="secondary" id="toggleCliTokenBtn">Show token</button>
+      <button type="button" class="secondary" id="copyCliTokenBtn">Copy token</button>
+    </div>
+    <p><small>Never share this token. Use CLI logout to revoke the current token.</small></p>
+  </section>
+
   <p id="accountMessage" role="status" aria-live="polite"></p>
 </section>
       <div class="welcome-legal">© Siddhi Enterprises · DevMate Developer Platform</div>
@@ -1171,6 +1187,8 @@ async function refreshAccount() {
   $('showLoginBtn').classList.toggle('hidden', loggedIn);
   $('showRegisterBtn').classList.toggle('hidden', loggedIn);
   $('logoutBtn').classList.toggle('hidden', !loggedIn);
+  $('cliAccessPanel').classList.toggle('hidden', !loggedIn);
+  if (!loggedIn) { $('cliTokenValue').value = ''; $('cliTokenResult').classList.add('hidden'); $('cliTokenMessage').textContent = ''; }
 
   $('loginForm').classList.toggle('hidden', loggedIn);
   $('registerForm').classList.add('hidden');
@@ -1309,6 +1327,52 @@ $('logoutBtn').addEventListener('click', async () => {
     $('accountMessage').textContent = 'You have logged out.';
   } catch (error) {
     $('accountMessage').textContent = error.message;
+  }
+});
+
+$('generateCliTokenBtn').addEventListener('click', async () => {
+  const button = $('generateCliTokenBtn');
+  const message = $('cliTokenMessage');
+  button.disabled = true;
+  message.textContent = 'Generating a CLI token...';
+  $('cliTokenResult').classList.add('hidden');
+  $('cliTokenValue').value = '';
+  try {
+    const response = await fetch('/api/cli/token', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: $('cliTokenLabel').value })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success || typeof data.token !== 'string') {
+      throw new Error(data.error || 'Could not generate a CLI token.');
+    }
+    $('cliTokenValue').value = data.token;
+    $('cliTokenResult').classList.remove('hidden');
+    message.textContent = 'Token generated. Copy it now; it will not be shown again after leaving this account view.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('toggleCliTokenBtn').addEventListener('click', () => {
+  const input = $('cliTokenValue');
+  const showing = input.type === 'text';
+  input.type = showing ? 'password' : 'text';
+  $('toggleCliTokenBtn').textContent = showing ? 'Show token' : 'Hide token';
+});
+
+$('copyCliTokenBtn').addEventListener('click', async () => {
+  const token = $('cliTokenValue').value;
+  if (!token) return;
+  try {
+    await navigator.clipboard.writeText(token);
+    $('cliTokenMessage').textContent = 'Token copied. Store it securely and do not share it.';
+  } catch {
+    $('cliTokenMessage').textContent = 'Clipboard access failed. Reveal the token and copy it manually.';
   }
 });
 

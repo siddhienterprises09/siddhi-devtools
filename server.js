@@ -15,6 +15,9 @@ const { isLoopbackRequest } = require('./security/local-request');
 const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
+const { handleRazorpayWebhook } = require('./payments/webhook-service');
+const { startEmailWorker } = require('./payments/email-worker');
+let stopPaymentEmailWorker = () => {};
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -295,6 +298,36 @@ function readBody(req, res) {
 
     req.on('error', err => {
       if (!rejected) reject(err);
+    });
+  });
+}
+
+function readRawBody(req, res, maxBytes = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let rejected = false;
+    req.on('data', chunk => {
+      if (rejected) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        rejected = true;
+        send(res, 413, { success: false, error: 'Webhook body exceeds the allowed size.' });
+        chunks.length = 0;
+        req.resume();
+        resolve(null);
+        return;
+      }
+      chunks.push(Buffer.from(chunk));
+    });
+    req.on('end', () => {
+      if (!rejected) resolve(Buffer.concat(chunks, size));
+    });
+    req.on('aborted', () => {
+      if (!rejected) reject(new Error('Webhook request was aborted.'));
+    });
+    req.on('error', error => {
+      if (!rejected) reject(error);
     });
   });
 }
@@ -854,9 +887,41 @@ function scanProject(base64, filename) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
+  // Razorpay webhooks authenticate with the provider HMAC over the exact raw
+  // request bytes. This exact POST route is exempt from the browser API key;
+  // no other API route is exempted.
+  if (url.pathname === '/api/payments/razorpay-webhook') {
+    if (req.method !== 'POST') return send(res, 405, { success: false, error: 'Method not allowed.' });
+    if (!dbPool) return send(res, 503, { success: false, error: 'Payment service unavailable.' });
+    if (String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+      return send(res, 415, { success: false, error: 'Use application/json.' });
+    }
+    const declaredLength = Number(req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > 1024 * 1024) {
+      return send(res, 413, { success: false, error: 'Webhook body exceeds the allowed size.' });
+    }
+    if (!rateLimit(req, res)) return;
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret) return send(res, 503, { success: false, error: 'Webhook verification is not configured.' });
+    const signature = req.headers['x-razorpay-signature'];
+    const eventId = req.headers['x-razorpay-event-id'];
+    try {
+      const rawBody = await readRawBody(req, res);
+      if (!rawBody || res.writableEnded) return;
+      const result = await handleRazorpayWebhook({
+        pool: dbPool, rawBody, signature, secret, eventId
+      });
+      return send(res, result.status, result.body);
+    } catch (error) {
+      console.error('Razorpay webhook processing failed:', error.message);
+      return send(res, 503, { success: false, error: 'Webhook processing is temporarily unavailable.' });
+    }
+  }
+
   if (
     url.pathname.startsWith('/api/') &&
     !(req.method === 'GET' && url.pathname === '/api/health') &&
+    url.pathname !== '/api/payments/razorpay-webhook' &&
     ![
       '/api/auth/register',
       '/api/auth/login',
@@ -1131,9 +1196,13 @@ const server = http.createServer(async (req, res) => {
         if (updated.rowCount !== 1) throw new Error('Payment update failed.');
 
         await client.query(
-          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at)
-           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days' FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
-          [paymentUser.id]
+          `INSERT INTO subscriptions(user_id,payment_id,plan,status,starts_at,expires_at)
+           SELECT $1,$2,'pro','active',
+             GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),
+             GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days'
+           FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'
+           ON CONFLICT (payment_id) WHERE payment_id IS NOT NULL DO NOTHING`,
+          [paymentUser.id,payment.id]
         );
         await client.query('COMMIT');
       } catch (error) {
@@ -1159,6 +1228,81 @@ const server = http.createServer(async (req, res) => {
 
     return send(res,404,{success:false,error:'Payment route not found.'});
   }
+
+  if (url.pathname.startsWith('/api/cli/')) {
+    if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
+
+    try {
+      if (req.method === 'POST' && url.pathname === '/api/cli/token') {
+        const origin = req.headers.origin;
+        const host = req.headers.host;
+        const protocol = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+        let validOrigin = false;
+        try {
+          validOrigin = Boolean(origin && host &&
+            (protocol === 'http' || protocol === 'https') &&
+            new URL(origin).origin === protocol + '://' + host);
+        } catch { validOrigin = false; }
+        if (!validOrigin) return send(res, 403, { success: false, error: 'Request origin could not be verified.' });
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+          return send(res, 415, { success: false, error: 'Use application/json.' });
+        }
+        if (!rateLimit(req, res)) return;
+        const raw = await readBody(req, res);
+        if (raw === null) return;
+        let body;
+        try { body = JSON.parse(raw); } catch {
+          return send(res, 400, { success: false, error: 'Invalid JSON.' });
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return send(res, 400, { success: false, error: 'Invalid request data.' });
+        }
+        const user = await auth.currentUser(dbPool, req);
+        if (!user) return send(res, 401, { success: false, error: 'Sign in to your DevMate account in the browser first.' });
+        const issued = await auth.createCliToken(dbPool, user, body.label);
+        return send(res, 201, {
+          success: true,
+          token: issued.token,
+          expiresAt: issued.expiresAt,
+          warning: 'Copy this token now. It will not be shown again.'
+        });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/cli/me') {
+        const user = await auth.currentCliUser(dbPool, req);
+        if (!user) return send(res, 401, { success: false, error: 'CLI token is invalid, expired or revoked.' });
+        const sub = await dbPool.query(
+          `SELECT plan, status, starts_at, expires_at
+           FROM subscriptions WHERE user_id = $1
+           ORDER BY expires_at DESC NULLS LAST, id DESC`,
+          [user.id]
+        );
+        const row = findActiveProSubscription(sub.rows);
+        const isPro = Boolean(row);
+        return send(res, 200, {
+          success: true,
+          user: { id: user.id, email: user.email },
+          subscription: {
+            plan: isPro ? 'pro' : 'free',
+            isPro,
+            expiresAt: row ? row.expires_at : null
+          }
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/cli/revoke') {
+        if (!rateLimit(req, res)) return;
+        const result = await auth.revokeCliToken(dbPool, req);
+        return send(res, result.status, result);
+      }
+
+      return send(res, 404, { success: false, error: 'CLI route not found.' });
+    } catch (error) {
+      console.error('CLI authentication request failed:', error.message);
+      return send(res, 500, { success: false, error: 'CLI authentication request failed.' });
+    }
+  }
+
   if (url.pathname.startsWith('/api/auth/')) {
     if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
 
@@ -1979,6 +2123,13 @@ async function startServer() {
     return;
   }
 
+  if (dbPool) {
+    stopPaymentEmailWorker = startEmailWorker(dbPool, {
+      apiKey: process.env.RESEND_API_KEY,
+      from: process.env.EMAIL_FROM
+    });
+  }
+
   server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
     console.log('DevMate access key loaded securely.');
     console.log('Dashboard API authentication is enabled.');
@@ -1987,3 +2138,27 @@ async function startServer() {
 }
 
 startServer();
+
+
+let shutdownStarted = false;
+async function shutdown(signal) {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  console.log('DevMate shutdown requested:', signal);
+  server.close(async () => {
+    try {
+      await stopPaymentEmailWorker();
+      if (dbPool) await dbPool.end();
+      process.exitCode = 0;
+    } catch (error) {
+      console.error('DevMate shutdown failed:', error.message);
+      process.exitCode = 1;
+    }
+  });
+  setTimeout(() => {
+    console.error('Graceful shutdown timed out.');
+    process.exit(1);
+  }, 30000).unref();
+}
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
