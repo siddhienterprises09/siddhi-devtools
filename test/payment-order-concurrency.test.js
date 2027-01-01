@@ -27,7 +27,9 @@ async function setup() {
 
 async function concurrentCreate() {
   const firstPostStarted = deferred();
-  const releaseProviderVisibility = deferred();
+  const releaseProviderPost = deferred();
+  const recoveryLookupStarted = deferred();
+  const releaseRecoveryLookup = deferred();
   const bothTransactionsEntered = deferred();
   let lockAttempts = 0;
   let posts = 0;
@@ -54,7 +56,7 @@ async function concurrentCreate() {
       assert.equal(url, 'https://api.razorpay.com/v1/orders');
       posts++;
       firstPostStarted.resolve();
-      await releaseProviderVisibility.promise;
+      await releaseProviderPost.promise;
       const payload = JSON.parse(options.body);
       return { ok: true, status: 200, json: async () => ({
         id: 'order_concurrent501', receipt: payload.receipt, amount: payload.amount,
@@ -67,7 +69,8 @@ async function concurrentCreate() {
     pool: observedPool, userId: 501, keyId, keySecret,
     fetchImpl: async url => {
       assert.match(url, /\/orders\?/);
-      await releaseProviderVisibility.promise;
+      recoveryLookupStarted.resolve();
+      await releaseRecoveryLookup.promise;
       const row = await pool.query(
         'SELECT provider_receipt FROM payments WHERE user_id=501 AND status=\'pending\' LIMIT 1'
       );
@@ -80,8 +83,12 @@ async function concurrentCreate() {
   });
 
   await Promise.all([firstPostStarted.promise, bothTransactionsEntered.promise]);
-  releaseProviderVisibility.resolve();
-  const results = await Promise.all([first, second]);
+  await recoveryLookupStarted.promise;
+  releaseProviderPost.resolve();
+  const firstResult = await first;
+  releaseRecoveryLookup.resolve();
+  const secondResult = await second;
+  const results = [firstResult, secondResult];
   assert.deepEqual(results.map(result => result.status), [200, 200]);
   assert.equal(posts, 1);
   assert.equal(results[0].body.orderId, 'order_concurrent501');
