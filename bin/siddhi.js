@@ -171,7 +171,7 @@ Commands:
   siddhi health
   siddhi doctor [log-file]
   siddhi doctor --text <error>
-  siddhi login <token>
+  siddhi login
   siddhi whoami
   siddhi logout
   siddhi init <project-name>\n  siddhi create <name> [basic|express|professional]
