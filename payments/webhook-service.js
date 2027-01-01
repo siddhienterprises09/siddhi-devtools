@@ -18,7 +18,11 @@ function verifyRazorpayWebhookSignature(rawBody, signature, secret) {
 }
 
 async function activateCapturedPaymentFromWebhook({ pool, event }) {
-  if (event?.event !== 'payment.captured') {\n    return { handled: false, reason: 'unsupported_event' };\n  }\n\n  const payment = event?.payload?.payment?.entity;
+  if (event?.event !== 'payment.captured') {
+    return { handled: false, reason: 'unsupported_event' };
+  }
+
+  const payment = event?.payload?.payment?.entity;
   const order = event?.payload?.order?.entity;
   const orderId = payment?.order_id || order?.id;
   const paymentId = payment?.id;
