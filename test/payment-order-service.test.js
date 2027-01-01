@@ -177,8 +177,10 @@ async function run() {
       currency: 'INR',
       notes: { user_id: String(userId) }
     }] }) })
-  }).catch(error => ({ thrown: true, error }));
-  assert.equal(recoveryPersistenceFailure.thrown, true);
+  });
+  assert.equal(recoveryPersistenceFailure.status, 503);
+  assert.equal(recoveryPersistenceFailure.body.code, 'PAYMENT_RECOVERY_PERSISTENCE_UNAVAILABLE');
+  assert.equal(recoveryPersistenceFailure.body.receipt, receipt);
 
   console.log('Payment order recovery tests passed.');
 }
