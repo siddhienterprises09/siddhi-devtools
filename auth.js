@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { promisify } = require('util');
 const nodemailer = require('nodemailer');
 const { consumeRateLimit } = require('./security/rate-limit');
+const { getClientIp } = require('./security/client-ip');
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 7;
@@ -311,9 +312,17 @@ async function resendVerification(pool, email) {
 }
 
 async function login(pool, req, res, email, password) {
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = getClientIp(req);
 
-  if (!(await checkLoginRate(pool, ip))) {
+  let allowed;
+  try {
+    allowed = await checkLoginRate(pool, ip);
+  } catch (error) {
+    console.error('Login rate-limit service unavailable:', error.message);
+    return { status: 503, error: 'Login service is temporarily unavailable. Please try again.' };
+  }
+
+  if (!allowed) {
     return { status: 429, error: 'Too many login attempts. Try again later.' };
   }
 
