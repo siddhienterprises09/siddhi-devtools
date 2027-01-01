@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { consumeRateLimit, cleanupRateLimitCounters } = require('../security/rate-limit');
+const { getAuthRateLimitPolicy } = require('../security/auth-rate-limit');
 
 async function run() {
   const calls = [];
@@ -18,6 +19,34 @@ async function run() {
   assert.match(calls[0].sql, /request_count = CASE/);
   assert.equal(calls[0].values[0], 'register:127.0.0.1');
   console.log('PASS: Shared limiter uses an atomic PostgreSQL upsert');
+
+  const verifyPolicy = getAuthRateLimitPolicy('/api/auth/verify');
+  assert.deepEqual(verifyPolicy, { limit: 20, windowMs: 60000 });
+  assert.equal(getAuthRateLimitPolicy('/api/auth/verify-email'), null);
+  assert.deepEqual(getAuthRateLimitPolicy('/api/auth/register'), { limit: 5, windowMs: 900000 });
+  assert.deepEqual(getAuthRateLimitPolicy('/api/auth/resend-verification'), { limit: 3, windowMs: 60000 });
+  console.log('PASS: Authentication policies cover the actual verification endpoint');
+
+  let serialized = Promise.resolve();
+  let concurrentCount = 0;
+  const concurrentPool = {
+    async query() {
+      let release;
+      const prior = serialized;
+      serialized = new Promise(resolve => { release = resolve; });
+      await prior;
+      concurrentCount++;
+      const current = concurrentCount;
+      release();
+      return { rows: [{ request_count: current }] };
+    }
+  };
+  const concurrentResults = await Promise.all(
+    Array.from({ length: 20 }, () => consumeRateLimit(concurrentPool, 'concurrent:test', 5, 60000))
+  );
+  assert.equal(concurrentResults.filter(Boolean).length, 5);
+  assert.equal(concurrentCount, 20);
+  console.log('PASS: Concurrent limiter calls respect the shared threshold');
 
   let count = 0;
   const thresholdPool = {

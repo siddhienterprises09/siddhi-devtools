@@ -2,7 +2,7 @@ name: DevMate CI
 
 on:
   push:
-    branches: [main, "devmate-*", "fix/*"]
+    branches: [main, "devmate-*", "fix/*", "integration/launch-candidate-2027-01-01"]
   pull_request:
     branches: [main]
   schedule:

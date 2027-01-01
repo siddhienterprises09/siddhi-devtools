@@ -14,6 +14,7 @@ const { buildDatabasePoolConfig } = require('./database/pool-config');
 const { isLoopbackRequest } = require('./security/local-request');
 const { consumeRateLimit, cleanupRateLimitCounters } = require('./security/rate-limit');
 const { getClientIp } = require('./security/client-ip');
+const { getAuthRateLimitPolicy } = require('./security/auth-rate-limit');
 const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
@@ -1379,12 +1380,7 @@ const server = http.createServer(async (req, res) => {
       // Login has its own dedicated shared PostgreSQL limiter in auth.login().
       // Apply route-specific protection only to registration, verification
       // and resend endpoints; unknown auth routes are not counted.
-      const authPolicies = {
-        '/api/auth/register': { limit: 5, windowMs: 15 * 60 * 1000 },
-        '/api/auth/verify-email': { limit: 20, windowMs: 60 * 1000 },
-        '/api/auth/resend-verification': { limit: 3, windowMs: 60 * 1000 }
-      };
-      const authPolicy = authPolicies[url.pathname];
+      const authPolicy = getAuthRateLimitPolicy(url.pathname);
       if (authPolicy) {
         const authIp = getClientIp(req);
         try {

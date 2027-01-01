@@ -320,7 +320,14 @@ async function resendVerification(pool, email) {
   if (user && user.verification_required && !user.email_verified) {
     try {
       // Enforce a transactional per-account cooldown across app instances.
-      await issueVerification(pool, user.id, user.email, { enforceCooldown: true });
+      const issued = await issueVerification(pool, user.id, user.email, { enforceCooldown: true });
+      if (!issued) {
+        return {
+          status: 200,
+          success: true,
+          message: 'If verification is required for this account, check your inbox or try again after a short wait.'
+        };
+      }
     } catch (error) {
       console.error('Verification resend failed:', error.message);
       return { status: 503, error: 'Email could not be sent. Please try again later.' };
@@ -330,7 +337,7 @@ async function resendVerification(pool, email) {
   return {
     status: 200,
     success: true,
-    message: 'If verification is required for this account, a new email has been sent.'
+    message: 'If verification is required for this account, check your inbox or try again after a short wait.'
   };
 }
 

@@ -211,6 +211,34 @@ async function run() {
   assert.match(unknownResend.message, /If verification is required/);
   console.log('PASS: Resend response does not disclose whether an account exists');
 
+  const cooldownQueries = [];
+  const cooldownClient = {
+    async query(sql) {
+      cooldownQueries.push(sql);
+      if (sql.includes('SELECT id FROM email_verification_tokens')) {
+        return { rows: [{ id: 'recent-token' }] };
+      }
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const cooldownPool = {
+    async query() {
+      return { rows: [{
+        id: '41', email: 'tester@example.com',
+        email_verified: false, verification_required: true
+      }] };
+    },
+    async connect() { return cooldownClient; }
+  };
+  const cooldownResult = await auth.resendVerification(cooldownPool, 'tester@example.com');
+  assert.equal(cooldownResult.status, 200);
+  assert.match(cooldownResult.message, /try again after a short wait/);
+  assert.doesNotMatch(cooldownResult.message, /email has been sent/i);
+  assert.ok(cooldownQueries.includes('ROLLBACK'));
+  console.log('PASS: Resend cooldown does not claim a new email was sent');
+
+
   console.log('All DevMate authentication tests passed.');
 }
 
