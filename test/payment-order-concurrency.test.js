@@ -23,22 +23,32 @@ async function setup() {
     throw new Error('PAYMENT_TEST_EXPECTED_DATABASE must name the disposable test database.');
   }
   const databaseUrl = new URL(process.env.PAYMENT_TEST_DATABASE_URL);
-  const allowedHosts = new Set(['localhost', '127.0.0.1', '::1']);
-  if (!allowedHosts.has(databaseUrl.hostname)) {
-    throw new Error('Refusing destructive payment test setup: database URL must use a loopback host.');
+  const allowedHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+  // node-postgres accepts a ?host= override which takes precedence over the
+  // hostname in the URL. Reject overrides and verify the connected server too.
+  if (
+    !allowedHosts.has(databaseUrl.hostname) ||
+    databaseUrl.searchParams.has('host') ||
+    databaseUrl.searchParams.has('hostaddr') ||
+    databaseUrl.username !== 'devmate' ||
+    databaseUrl.port !== '5432'
+  ) {
+    throw new Error('Refusing destructive payment test setup: only the approved local devmate:5432 connection is permitted.');
   }
   const database = await pool.query(
-    'SELECT current_database() AS name, inet_server_port() AS port, current_user AS role'
+    'SELECT current_database() AS name, inet_server_addr()::text AS address, inet_server_port() AS port, current_user AS role'
   );
   const server = database.rows[0];
+  const address = server?.address;
+  const isLoopbackAddress = address === '::1' || /^127(?:\\.\\d{1,3}){3}$/.test(address || '');
   if (
+    !isLoopbackAddress ||
     server?.name !== expectedDatabase ||
     !/_tests?$/i.test(expectedDatabase) ||
-    databaseUrl.port !== '5432' ||
     Number(server?.port) !== 5432 ||
     server?.role !== 'devmate'
   ) {
-    throw new Error('Refusing to drop payments table: loopback connection URL, disposable database name, port, and dedicated CI role must all match the test environment.');
+    throw new Error('Refusing to drop payments table: the connected PostgreSQL server must be loopback, database must be disposable, and port and dedicated CI role must match.');
   }
   await pool.query('DROP TABLE IF EXISTS payments');
   await pool.query(`CREATE TABLE IF NOT EXISTS users (
