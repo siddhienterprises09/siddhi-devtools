@@ -17,7 +17,6 @@ inputs:
 outputs:
   diagnosis:
     description: DevMate diagnostic output.
-    value: ${{ steps.devmate.outputs.diagnosis }}
 
 runs:
   using: node24
