@@ -1633,35 +1633,6 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { success: true, payments: result.rows });
       }
 
-      if (url.pathname === '/api/admin/payment-reconciliation') {
-        const allowedStatuses = new Set(['open', 'in_review', 'resolved', 'closed']);
-        const requestedStatus = url.searchParams.get('status');
-        if (requestedStatus && !allowedStatuses.has(requestedStatus)) {
-          return send(res, 400, { success: false, error: 'Invalid reconciliation status.' });
-        }
-        const offsetValue = Number(url.searchParams.get('offset') || 0);
-        if (!Number.isSafeInteger(offsetValue) || offsetValue < 0 || offsetValue > 1000000) {
-          return send(res, 400, { success: false, error: 'Invalid pagination offset.' });
-        }
-        const result = await dbPool.query(`
-          SELECT id, event_id, event_type, payment_id,
-                 provider_order_id, provider_payment_id,
-                 stored_amount_paise, stored_currency,
-                 provider_amount_paise, provider_currency,
-                 expected_amount_paise, payment_status, reason_code,
-                 review_status, reviewed_at, resolved_at, created_at, updated_at
-          FROM payment_reconciliation_cases
-          WHERE ($1::text IS NULL OR review_status = $1)
-          ORDER BY created_at DESC, id DESC
-          LIMIT $2 OFFSET $3
-        `, [requestedStatus || null, limit, offsetValue]);
-        return send(res, 200, {
-          success: true,
-          cases: result.rows,
-          pagination: { limit, offset: offsetValue }
-        });
-      }
-
       return send(res, 404, { success: false, error: 'Admin endpoint not found.' });
     } catch (error) {
       console.error('Admin request failed:', error.message);

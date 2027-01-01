@@ -494,18 +494,6 @@ footer {
    <h2>Payment History</h2>
    <div class="admin-table-wrap" id="adminPayments"><p>Loading payments...</p></div>
   </div>
-  <div class="admin-section">
-   <h2>Payment Reconciliation Queue (Read-only)</h2>
-   <label for="adminReconciliationStatus">Review status</label>
-   <select id="adminReconciliationStatus">
-    <option value="">All statuses</option>
-    <option value="open">Open</option>
-    <option value="in_review">In review</option>
-    <option value="resolved">Resolved</option>
-    <option value="closed">Closed</option>
-   </select>
-   <div class="admin-table-wrap" id="adminReconciliation"><p>Loading reconciliation cases...</p></div>
-  </div>
   <p><small>Read-only administration. No account or payment records are changed here.</small></p>
   <button type="button" class="secondary" id="adminBackBtn">Back to Workspace</button>
  </div>
@@ -1097,20 +1085,17 @@ async function loadAdminDashboard() {
  $('adminMetrics').innerHTML = '<div class="metric">Loading...</div>';
  $('adminUsers').innerHTML = '<p>Loading users...</p>';
  $('adminPayments').innerHTML = '<p>Loading payments...</p>';
- $('adminReconciliation').innerHTML = '<p>Loading reconciliation cases...</p>';
 
  try {
   const results = await Promise.all([
    api('/api/admin/overview'),
    api('/api/admin/users?limit=100'),
-   api('/api/admin/payments?limit=100'),
-   api('/api/admin/payment-reconciliation?limit=100' + ($('adminReconciliationStatus').value ? '&status=' + encodeURIComponent($('adminReconciliationStatus').value) : ''))
+   api('/api/admin/payments?limit=100')
   ]);
 
   const overview = results[0].overview || {};
   const users = results[1].users || [];
   const payments = results[2].payments || [];
-  const reconciliationCases = results[3].cases || [];
 
   $('adminMetrics').innerHTML =
    '<div class="metric"><small>Total Users</small><strong>' + escapeHtml(overview.total_users ?? 0) + '</strong></div>' +
@@ -1149,24 +1134,6 @@ async function loadAdminDashboard() {
   paymentHtml += '</tbody></table>';
   $('adminPayments').innerHTML = payments.length ? paymentHtml : '<p>No payment records found.</p>';
 
-  let reconciliationHtml = '<table><thead><tr><th>Case</th><th>Payment</th><th>Provider payment</th><th>Stored amount</th><th>Provider amount</th><th>Expected amount</th><th>Payment status</th><th>Review status</th><th>Reason</th><th>Created</th></tr></thead><tbody>';
-  reconciliationCases.forEach(item => {
-   reconciliationHtml += '<tr>' +
-    adminCell(item.id) +
-    adminCell(item.payment_id) +
-    adminCell(item.provider_payment_id) +
-    adminCell(adminMoney(item.stored_amount_paise) + ' ' + item.stored_currency) +
-    adminCell(adminMoney(item.provider_amount_paise) + ' ' + item.provider_currency) +
-    adminCell(adminMoney(item.expected_amount_paise)) +
-    adminCell(item.payment_status) +
-    adminCell(item.review_status) +
-    adminCell(item.reason_code) +
-    adminCell(adminDate(item.created_at)) +
-    '</tr>';
-  });
-  reconciliationHtml += '</tbody></table>';
-  $('adminReconciliation').innerHTML = reconciliationCases.length ? reconciliationHtml : '<p>No reconciliation cases found.</p>';
-
   message.textContent = 'Admin data loaded successfully.';
  } catch (error) {
   message.textContent = 'Could not load admin data: ' + error.message;
@@ -1181,7 +1148,6 @@ $('adminMenuBtn').addEventListener('click', () => {
 });
 
 $('adminRefreshBtn').addEventListener('click', loadAdminDashboard);
-$('adminReconciliationStatus').addEventListener('change', loadAdminDashboard);
 
 $('adminBackBtn').addEventListener('click', () => {
  $('adminDashboard').classList.add('hidden');

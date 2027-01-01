@@ -183,6 +183,33 @@ CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_open
 CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_payment
   ON payment_reconciliation_cases(payment_id, created_at DESC);
 
+-- Explicitly widen the status constraint on databases where the table
+-- already existed before failed/refunded cases were added. This migration
+-- changes only the constraint and preserves every reconciliation row.
+DO $
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'payment_reconciliation_cases'::regclass
+      AND conname = 'payment_reconciliation_cases_payment_status_check'
+      AND contype = 'c'
+  ) THEN
+    ALTER TABLE payment_reconciliation_cases
+      DROP CONSTRAINT payment_reconciliation_cases_payment_status_check;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'payment_reconciliation_cases'::regclass
+      AND conname = 'payment_reconciliation_cases_payment_status_check'
+      AND contype = 'c'
+  ) THEN
+    ALTER TABLE payment_reconciliation_cases
+      ADD CONSTRAINT payment_reconciliation_cases_payment_status_check
+      CHECK (payment_status IN ('pending','verified','failed','refunded'));
+  END IF;
+END $;
+
 CREATE TABLE IF NOT EXISTS payment_email_outbox (
   id BIGSERIAL PRIMARY KEY,
   payment_id BIGINT NOT NULL REFERENCES payments(id),
