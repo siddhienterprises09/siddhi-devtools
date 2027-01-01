@@ -19,6 +19,8 @@ assert.match(action, /log-file must point to a file inside GITHUB_WORKSPACE/);
 assert.match(action, /spawnSync\(process\.execPath/);
 assert.match(action, /timeout: 120000/);
 assert.doesNotMatch(action, /shell:\s*true/);
+assert.match(action, /crypto\.randomBytes\(16\)/);
+assert.match(action, /while \(text\.includes\(delimiter\)\)/);
 assert.match(action, /isAllowedPackageVersion\(version\)/);
 
 for (const accepted of [
