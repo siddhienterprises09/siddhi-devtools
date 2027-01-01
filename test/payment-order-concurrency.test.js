@@ -36,9 +36,10 @@ async function concurrentCreate() {
       posts++;
       started.resolve();
       await releasePost.promise;
+      const payload = JSON.parse(arguments[1]?.body || '{}');
       return { ok: true, status: 200, json: async () => ({
-        id: 'order_concurrent501', receipt: receiptFor(501), amount: 49900,
-        currency: 'INR', notes: { user_id: '501' }
+        id: 'order_concurrent501', receipt: payload.receipt, amount: payload.amount,
+        currency: payload.currency, notes: payload.notes
       }) };
     }
   });
