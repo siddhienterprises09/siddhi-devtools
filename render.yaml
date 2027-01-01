@@ -13,8 +13,6 @@ services:
         sync: false
       - key: DEVMATE_ACCESS_KEY
         sync: false
-      - key: TRUSTED_PROXY_HOPS
-        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -25,5 +23,3 @@ services:
         sync: false
       - key: APP_BASE_URL
         value: https://devmate-siddhi.onrender.com
-      - key: SMTP_FROM
-        sync: false
