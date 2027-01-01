@@ -96,6 +96,10 @@ Copy the generated value directly into the Render environment variable. Do not p
 
 Changing Render environment variables or deploying the service is an operational action and is not performed by these documentation instructions.
 
+## Database backup and restore
+
+See [Database Backup and Restore Runbook](docs/DATABASE-BACKUP-RESTORE.md) before changing a production database, applying a recovery, or switching database providers. The runbook requires a verified backup and a restore rehearsal against a separate, isolated database; it does not authorize destructive changes to the live database.
+
 ## Safety & privacy
 - ZIP scanning performs static inspection; it does not execute uploaded project code.
 - Review diagnostic suggestions before acting on them.
