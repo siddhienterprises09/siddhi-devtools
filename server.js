@@ -15,6 +15,7 @@ const { isLoopbackRequest } = require('./security/local-request');
 const { hasActiveProSubscription, findActiveProSubscription } = require('./security/subscription-access');
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
+const { getRazorpayConfig } = require('./payments/runtime-config');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -977,12 +978,15 @@ const server = http.createServer(async (req, res) => {
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return send(res,400,{success:false,error:'Invalid request data.'});
 
-    const keyId = process.env.RAZORPAY_KEY_ID;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
-    if (!keyId || !keySecret)
-      return send(res,503,{success:false,code:'PAYMENT_NOT_CONFIGURED',
-        error:'Razorpay Sandbox keys are not configured.'});
-
+    const razorpayConfig = getRazorpayConfig(process.env);
+    if (!razorpayConfig.ok) {
+      return send(res, razorpayConfig.status, {
+        success: false,
+        code: razorpayConfig.code,
+        error: razorpayConfig.error
+      });
+    }
+    const { keyId, keySecret } = razorpayConfig;
     const authorization = 'Basic ' +
       Buffer.from(keyId + ':' + keySecret).toString('base64');
 

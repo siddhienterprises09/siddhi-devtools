@@ -18,7 +18,7 @@ if (!/^[a-z0-9_]+$/i.test(expectedDatabase) || !/_tests?$/i.test(expectedDatabas
 const pool = new Pool({ connectionString: databaseUrl, max: 1 });
 const port = 3239;
 const baseUrl = `http://127.0.0.1:${port}`;
-const keyId = 'rzp_test_route_ci';
+const keyId = 'rzp_test_routeci';
 const keySecret = 'route-test-only-secret';
 const sessionToken = crypto.randomBytes(32).toString('hex');
 const tokenHash = crypto.createHash('sha256').update(sessionToken).digest('hex');
@@ -58,6 +58,7 @@ async function run() {
         HOST: '127.0.0.1',
         PORT: String(port),
         DEVMATE_ACCESS_KEY: accessKey,
+        RAZORPAY_MODE: 'test',
         RAZORPAY_KEY_ID: keyId,
         RAZORPAY_KEY_SECRET: keySecret,
         PAYMENT_VERIFY_MOCK_ORDER_ID: 'order_successfulverify001',
