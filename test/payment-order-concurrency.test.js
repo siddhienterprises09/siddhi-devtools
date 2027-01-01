@@ -178,13 +178,76 @@ async function timeoutAndDelayedVisibility() {
 }
 
 
+async function concurrentTimeoutAndDelayedVisibility() {
+  const postStarted = deferred();
+  const releasePost = deferred();
+  let posts = 0;
+  let lookups = 0;
+  const first = createPaymentOrder({
+    pool, userId: 504, keyId, keySecret,
+    fetchImpl: async url => {
+      assert.equal(url, 'https://api.razorpay.com/v1/orders');
+      posts++;
+      postStarted.resolve();
+      await releasePost.promise;
+      throw new Error('simulated timeout after provider accepted request');
+    }
+  });
+
+  await postStarted.promise;
+  const concurrentRecovery = createPaymentOrder({
+    pool, userId: 504, keyId, keySecret,
+    fetchImpl: async url => {
+      assert.match(url, /\/orders\?/);
+      lookups++;
+      return { ok: true, status: 200, json: async () => ({ items: [] }) };
+    }
+  });
+  const earlyRecovery = await concurrentRecovery;
+  assert.equal(earlyRecovery.status, 404);
+  assert.equal(earlyRecovery.body.code, 'PAYMENT_ORDER_NOT_FOUND_YET');
+  assert.equal(lookups, 1);
+
+  releasePost.resolve();
+  const timedOutCreation = await first;
+  assert.equal(timedOutCreation.status, 502);
+  assert.equal(timedOutCreation.body.code, 'PAYMENT_ORDER_PENDING');
+
+  const delayedRecovery = await recoverPaymentOrder({
+    pool, userId: 504, receipt: timedOutCreation.body.receipt, keyId, keySecret,
+    fetchImpl: async url => {
+      assert.match(url, /\/orders\?/);
+      lookups++;
+      return { ok: true, status: 200, json: async () => ({ items: [{
+        id: 'order_concurrentdelayed504',
+        receipt: timedOutCreation.body.receipt,
+        amount: 49900,
+        currency: 'INR',
+        notes: { user_id: '504' }
+      }] }) };
+    }
+  });
+  assert.equal(delayedRecovery.status, 200);
+  assert.equal(delayedRecovery.body.orderId, 'order_concurrentdelayed504');
+  assert.equal(posts, 1);
+  assert.equal(lookups, 2);
+  const rows = await pool.query(
+    'SELECT status,provider_order_id FROM payments WHERE user_id=504'
+  );
+  assert.equal(rows.rowCount, 1);
+  assert.equal(rows.rows[0].status, 'pending');
+  assert.equal(rows.rows[0].provider_order_id, 'order_concurrentdelayed504');
+}
+
+
 async function run() {
   try {
     await setup();
     await concurrentCreate();
     await recoveryRace();
     await timeoutAndDelayedVisibility();
-    console.log('PASS: PostgreSQL concurrency, recovery, delayed visibility and stale-price verification route tests.');
+    await concurrentTimeoutAndDelayedVisibility();
+    console.log('PASS: PostgreSQL concurrency, recovery, delayed visibility, concurrent timeout recovery and stale-price verification route tests.');
   } finally {
     await pool.end();
   }
