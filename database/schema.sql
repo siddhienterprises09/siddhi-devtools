@@ -133,3 +133,69 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 
 CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_api_tokens_expiry ON api_tokens(expires_at);
+
+-- Phase 4 payment lifecycle support. Additive only: existing payment and
+-- subscription records are preserved; existing subscriptions receive NULL payment_id.
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+  event_id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS payment_email_outbox (
+  id BIGSERIAL PRIMARY KEY,
+  payment_id BIGINT NOT NULL REFERENCES payments(id),
+  user_id BIGINT NOT NULL REFERENCES users(id),
+  email TEXT NOT NULL,
+  template TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  last_error TEXT,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  locked_until TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  sent_at TIMESTAMPTZ,
+  UNIQUE (payment_id, template)
+);
+CREATE INDEX IF NOT EXISTS idx_payment_email_outbox_pending
+  ON payment_email_outbox(status, next_attempt_at, created_at);
+
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS payment_id BIGINT REFERENCES payments(id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_payment_unique
+  ON subscriptions(payment_id) WHERE payment_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS payment_disputes (
+  dispute_id TEXT PRIMARY KEY,
+  payment_id BIGINT NOT NULL REFERENCES payments(id),
+  status TEXT NOT NULL CHECK (status IN ('open','under_review','action_required','won','lost','closed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payment_disputes_payment
+  ON payment_disputes(payment_id, status);
+
+CREATE TABLE IF NOT EXISTS payment_refunds (
+  refund_id TEXT PRIMARY KEY,
+  payment_id BIGINT NOT NULL REFERENCES payments(id),
+  amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+  currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('processed','failed','pending')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment
+  ON payment_refunds(payment_id, status);
+
+DO $$
+DECLARE constraint_row RECORD;
+BEGIN
+  FOR constraint_row IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'subscriptions'::regclass AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%status%'
+  LOOP
+    EXECUTE format('ALTER TABLE subscriptions DROP CONSTRAINT %I', constraint_row.conname);
+  END LOOP;
+  ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_status_check
+    CHECK (status IN ('inactive','active','cancelled','expired','suspended'));
+END $$;
