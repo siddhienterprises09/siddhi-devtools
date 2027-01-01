@@ -6,9 +6,10 @@ const { parse } = require('pg-connection-string');
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 function isPrivateServerAddress(address) {
-  if (typeof address !== 'string' || net.isIP(address) === 0) return false;
+  if (typeof address !== 'string') return false;
   const normalized = address.toLowerCase().split('/')[0].replace(/^::ffff:/, '');
   const family = net.isIP(normalized);
+  if (family === 0) return false;
   if (family === 4) {
     const octets = normalized.split('.').map(Number);
     return octets[0] === 10 ||
