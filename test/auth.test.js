@@ -178,6 +178,9 @@ async function run() {
 
   const unverifiedLoginPool = {
     async query(sql) {
+      if (sql.includes('INSERT INTO rate_limit_counters')) {
+        return { rows: [{ request_count: (this.rateCount = (this.rateCount || 0) + 1) }] };
+      }
       if (sql.includes('SELECT id, email, password_hash')) {
         return { rows: [{
           id: '41',
