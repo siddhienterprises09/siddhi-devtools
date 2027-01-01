@@ -3,8 +3,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const isAllowedPackageVersion = require('../action/package-version');
-const { writeOutput } = require('../action');
+const { writeOutput, resolveWorkspaceLogFile } = require('../action');
 
 const root = path.join(__dirname, '..');
 const metadata = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
@@ -35,6 +36,52 @@ try {
   assert.ok(match[1].startsWith('DEVMATE_'), 'output delimiter should use the DevMate prefix');
 } finally {
   fs.rmSync(tempDirectory, { recursive: true, force: true });
+}
+
+const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'devmate-workspace-test-'));
+const workspace = path.join(workspaceRoot, 'workspace');
+const outside = path.join(workspaceRoot, 'outside.log');
+try {
+  fs.mkdirSync(workspace);
+  const validLog = path.join(workspace, 'build.log');
+  fs.writeFileSync(validLog, 'safe test log');
+  fs.writeFileSync(outside, 'outside workspace');
+
+  assert.equal(
+    resolveWorkspaceLogFile(workspace, 'build.log'),
+    fs.realpathSync(validLog),
+    'a regular workspace log should be accepted'
+  );
+  assert.throws(
+    () => resolveWorkspaceLogFile(workspace, '../outside.log'),
+    /inside GITHUB_WORKSPACE/,
+    'parent-directory traversal should be rejected'
+  );
+  assert.throws(
+    () => resolveWorkspaceLogFile(workspace, 'missing.log'),
+    /does not exist/,
+    'a missing log should be rejected'
+  );
+  assert.throws(
+    () => resolveWorkspaceLogFile(workspace, '.'),
+    /regular, non-symlink file/,
+    'a directory should not be accepted as a log'
+  );
+
+  const symlinkPath = path.join(workspace, 'outside-link.log');
+  try {
+    fs.symlinkSync(outside, symlinkPath, 'file');
+    assert.throws(
+      () => resolveWorkspaceLogFile(workspace, 'outside-link.log'),
+      /regular, non-symlink file/,
+      'a symlink to an outside file should be rejected'
+    );
+  } catch (error) {
+    if (error.code !== 'EPERM' && error.code !== 'EACCES' && error.code !== 'ENOSYS') throw error;
+    console.log('Symlink test skipped: this runner does not permit creating file symlinks.');
+  }
+} finally {
+  fs.rmSync(workspaceRoot, { recursive: true, force: true });
 }
 
 for (const accepted of [
