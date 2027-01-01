@@ -134,6 +134,52 @@ async function run() {
   assert.equal(providerCalls, 1);
   assert.equal(insertedRecords, 0);
 
+  const multipleMatches = await recoverPaymentOrder({
+    pool: makePool({ id: 10, provider_order_id: null, amount_paise: 49900, currency: 'INR', status: 'pending' }),
+    userId, receipt, keyId, keySecret: 'secret',
+    fetchImpl: async () => ({ ok: true, json: async () => ({ items: [
+      { id: 'order_111aaa', receipt },
+      { id: 'order_222bbb', receipt }
+    ] }) })
+  });
+  assert.equal(multipleMatches.status, 409);
+  assert.match(multipleMatches.body.error, /Multiple provider orders/);
+
+  const mismatchedProviderOrder = await recoverPaymentOrder({
+    pool: makePool({ id: 11, provider_order_id: null, amount_paise: 49900, currency: 'INR', status: 'pending' }),
+    userId, receipt, keyId, keySecret: 'secret',
+    fetchImpl: async () => ({ ok: true, json: async () => ({ items: [{
+      id: 'order_wrong1',
+      receipt,
+      amount: 50000,
+      currency: 'INR',
+      notes: { user_id: String(userId + 1) }
+    }] }) })
+  });
+  assert.equal(mismatchedProviderOrder.status, 409);
+
+  const recoveryPersistenceFailure = await recoverPaymentOrder({
+    pool: makePool(
+      { id: 12, provider_order_id: null, amount_paise: 49900, currency: 'INR', status: 'pending' },
+      async sql => {
+        if (sql.includes('SELECT id,provider_order_id')) return { rows: [{
+          id: 12, provider_order_id: null, amount_paise: 49900, currency: 'INR', status: 'pending'
+        }] };
+        if (sql.includes('UPDATE payments SET provider_order_id')) throw new Error('database unavailable');
+        throw new Error('Unexpected query: ' + sql);
+      }
+    ),
+    userId, receipt, keyId, keySecret: 'secret',
+    fetchImpl: async () => ({ ok: true, json: async () => ({ items: [{
+      id: 'order_persist1',
+      receipt,
+      amount: 49900,
+      currency: 'INR',
+      notes: { user_id: String(userId) }
+    }] }) })
+  }).catch(error => ({ thrown: true, error }));
+  assert.equal(recoveryPersistenceFailure.thrown, true);
+
   console.log('Payment order recovery tests passed.');
 }
 
