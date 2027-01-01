@@ -39,6 +39,51 @@ async function run() {
   ));
   console.log('PASS: Registration normalizes email and stores a password hash');
 
+  // Production registration must fail closed when SMTP is missing or invalid.
+  const productionEnvKeys = ['NODE_ENV', 'RENDER', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'APP_BASE_URL'];
+  const previousProductionEnv = Object.fromEntries(
+    productionEnvKeys.map(key => [key, process.env[key]])
+  );
+  let productionDbCalls = 0;
+  const productionPool = {
+    async connect() {
+      productionDbCalls++;
+      throw new Error('Production registration must stop before database access');
+    }
+  };
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.RENDER;
+    for (const key of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'APP_BASE_URL']) {
+      delete process.env[key];
+    }
+
+    const missingSmtp = await auth.register(
+      productionPool, 'missing-smtp@example.com', 'correct-horse-battery-staple'
+    );
+    assert.equal(missingSmtp.status, 503);
+    assert.match(missingSmtp.error, /Email verification is temporarily unavailable/);
+    assert.equal(productionDbCalls, 0);
+    console.log('PASS: Production registration fails closed when SMTP configuration is missing');
+
+    process.env.SMTP_HOST = 'smtp.example.com';
+    process.env.SMTP_PORT = '25';
+    process.env.SMTP_USER = 'mailer@example.com';
+    process.env.SMTP_PASS = 'test-password-not-used';
+    process.env.APP_BASE_URL = 'https://devmate.example.com';
+    const invalidSmtp = await auth.register(
+      productionPool, 'invalid-smtp@example.com', 'correct-horse-battery-staple'
+    );
+    assert.equal(invalidSmtp.status, 503);
+    assert.equal(productionDbCalls, 0);
+    console.log('PASS: Production registration fails closed when SMTP configuration is invalid');
+  } finally {
+    for (const key of productionEnvKeys) {
+      if (previousProductionEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousProductionEnv[key];
+    }
+  }
+
   let connectCalls = 0;
   const invalidPool = { async connect() { connectCalls++; throw new Error('must not connect'); } };
   const invalidEmail = await auth.register(invalidPool, 'not-an-email', 'a'.repeat(12));
