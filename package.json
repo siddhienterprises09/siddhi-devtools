@@ -40,6 +40,7 @@
     "bin/ai-patch.js",
     "bin/project-diagnose.js",
     "bin/smart-fix.js",
+    "bin/path-normalization.js",
     "server.js",
     "auth.js",
     "index.html",
