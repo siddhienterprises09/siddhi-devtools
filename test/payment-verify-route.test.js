@@ -52,7 +52,9 @@ async function run() {
         PORT: String(port),
         DEVMATE_ACCESS_KEY: accessKey,
         RAZORPAY_KEY_ID: keyId,
-        RAZORPAY_KEY_SECRET: keySecret
+        RAZORPAY_KEY_SECRET: keySecret,
+        PAYMENT_VERIFY_MOCK_ORDER_ID: 'order_successfulverify001',
+        NODE_OPTIONS: '--require=' + path.join(__dirname, 'razorpay-fetch-mock.js')
       },
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -104,7 +106,44 @@ async function run() {
       [userId]
     );
     assert.equal(subscriptions.rows[0].count, 0);
-    console.log('PASS: /api/payments/verify rejects stale pending prices without confirming payment or activating Pro.');
+
+    const validOrderId = 'order_successfulverify001';
+    const validPaymentId = 'pay_successfulverify001';
+    const validSignature = crypto.createHmac('sha256', keySecret)
+      .update(validOrderId + '|' + validPaymentId).digest('hex');
+    const validInserted = await pool.query(
+      `INSERT INTO payments (user_id,provider,provider_order_id,amount_paise,currency,status)
+       VALUES ($1,'razorpay',$2,49900,'INR','pending') RETURNING id`,
+      [userId, validOrderId]
+    );
+    const verifyRequest = () => fetch(baseUrl + '/api/payments/verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': baseUrl,
+        'x-devmate-key': accessKey,
+        'Cookie': 'devmate_session=' + sessionToken
+      },
+      body: JSON.stringify({ orderId: validOrderId, paymentId: validPaymentId, signature: validSignature })
+    });
+    const concurrentResponses = await Promise.all([verifyRequest(), verifyRequest()]);
+    const concurrentBodies = await Promise.all(concurrentResponses.map(response => response.json()));
+    assert.deepEqual(concurrentResponses.map(response => response.status).sort(), [200, 200]);
+    assert.equal(concurrentBodies.filter(body => body.success && body.alreadyVerified).length, 1);
+    assert.equal(concurrentBodies.filter(body => body.success && !body.alreadyVerified).length, 1);
+
+    const verifiedPayment = await pool.query(
+      'SELECT status,provider_payment_id FROM payments WHERE id=$1',
+      [validInserted.rows[0].id]
+    );
+    assert.equal(verifiedPayment.rows[0].status, 'verified');
+    assert.equal(verifiedPayment.rows[0].provider_payment_id, validPaymentId);
+    const activeSubscriptions = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
+      [userId]
+    );
+    assert.equal(activeSubscriptions.rows[0].count, 1);
+    console.log('PASS: stale-price rejection, successful captured-payment activation and concurrent duplicate verification.');
   } finally {
     if (child && child.exitCode === null) {
       child.kill();
