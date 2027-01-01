@@ -1159,6 +1159,81 @@ const server = http.createServer(async (req, res) => {
 
     return send(res,404,{success:false,error:'Payment route not found.'});
   }
+
+  if (url.pathname.startsWith('/api/cli/')) {
+    if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
+
+    try {
+      if (req.method === 'POST' && url.pathname === '/api/cli/token') {
+        const origin = req.headers.origin;
+        const host = req.headers.host;
+        const protocol = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+        let validOrigin = false;
+        try {
+          validOrigin = Boolean(origin && host &&
+            (protocol === 'http' || protocol === 'https') &&
+            new URL(origin).origin === protocol + '://' + host);
+        } catch { validOrigin = false; }
+        if (!validOrigin) return send(res, 403, { success: false, error: 'Request origin could not be verified.' });
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+          return send(res, 415, { success: false, error: 'Use application/json.' });
+        }
+        if (!rateLimit(req, res)) return;
+        const raw = await readBody(req, res);
+        if (raw === null) return;
+        let body;
+        try { body = JSON.parse(raw); } catch {
+          return send(res, 400, { success: false, error: 'Invalid JSON.' });
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return send(res, 400, { success: false, error: 'Invalid request data.' });
+        }
+        const user = await auth.currentUser(dbPool, req);
+        if (!user) return send(res, 401, { success: false, error: 'Sign in to your DevMate account in the browser first.' });
+        const issued = await auth.createCliToken(dbPool, user, body.label);
+        return send(res, 201, {
+          success: true,
+          token: issued.token,
+          expiresAt: issued.expiresAt,
+          warning: 'Copy this token now. It will not be shown again.'
+        });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/cli/me') {
+        const user = await auth.currentCliUser(dbPool, req);
+        if (!user) return send(res, 401, { success: false, error: 'CLI token is invalid, expired or revoked.' });
+        const sub = await dbPool.query(
+          `SELECT plan, status, starts_at, expires_at
+           FROM subscriptions WHERE user_id = $1
+           ORDER BY expires_at DESC NULLS LAST, id DESC`,
+          [user.id]
+        );
+        const row = findActiveProSubscription(sub.rows);
+        const isPro = Boolean(row);
+        return send(res, 200, {
+          success: true,
+          user: { id: user.id, email: user.email },
+          subscription: {
+            plan: isPro ? 'pro' : 'free',
+            isPro,
+            expiresAt: row ? row.expires_at : null
+          }
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/cli/revoke') {
+        if (!rateLimit(req, res)) return;
+        const result = await auth.revokeCliToken(dbPool, req);
+        return send(res, result.status, result);
+      }
+
+      return send(res, 404, { success: false, error: 'CLI route not found.' });
+    } catch (error) {
+      console.error('CLI authentication request failed:', error.message);
+      return send(res, 500, { success: false, error: 'CLI authentication request failed.' });
+    }
+  }
+
   if (url.pathname.startsWith('/api/auth/')) {
     if (!dbPool) return send(res, 503, { success: false, error: 'Account service unavailable.' });
 
