@@ -5,6 +5,10 @@ const crypto = require('node:crypto');
 const ORDER_AMOUNT_PAISE = 49900;
 const RAZORPAY_BASE_URL = 'https://api.razorpay.com/v1';
 
+function isCurrentProPrice(payment) {
+  return Number(payment.amount_paise) === ORDER_AMOUNT_PAISE && payment.currency === 'INR';
+}
+
 function basicAuthorization(keyId, keySecret) {
   return 'Basic ' + Buffer.from(keyId + ':' + keySecret).toString('base64');
 }
@@ -271,17 +275,13 @@ async function recoverPaymentOrder({
     };
   }
 
-  if (payment.provider_order_id) {
+  if (!isCurrentProPrice(payment)) {
     return {
-      status: 200,
+      status: 409,
       body: {
-        success: true,
-        recovered: true,
-        keyId,
-        orderId: payment.provider_order_id,
-        receipt,
-        amount: Number(payment.amount_paise),
-        currency: payment.currency
+        success: false,
+        code: 'PAYMENT_ORDER_PRICE_CHANGED',
+        error: 'This pending payment uses an older amount or currency and cannot be recovered for the current Pro price; contact support for reconciliation.'
       }
     };
   }
@@ -426,4 +426,4 @@ async function recoverPaymentOrder({
   };
 }
 
-module.exports = { createPaymentOrder, recoverPaymentOrder };
+module.exports = { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice };
