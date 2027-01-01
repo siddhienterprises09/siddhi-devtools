@@ -124,6 +124,21 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
         await client.query('ROLLBACK');
         return { status: 409, body: { success: false, error: 'Payment amount or currency mismatch.' } };
       }
+      // Validate the stored plan price before either the pending or
+      // already-verified path. Older verified records must not enqueue a
+      // fresh activation when a delayed webhook is replayed after a price change.
+      if (!isCurrentProPrice(row)) {
+        await client.query('COMMIT');
+        return {
+          status: 200,
+          body: {
+            success: true,
+            activated: false,
+            manualReviewRequired: true,
+            code: 'PAYMENT_PRICE_REQUIRES_RECONCILIATION'
+          }
+        };
+      }
       if (row.status === 'verified') {
         if (row.provider_payment_id !== entity.id) {
           await client.query('ROLLBACK');
@@ -142,21 +157,6 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
       if (row.status !== 'pending') {
         await client.query('ROLLBACK');
         return { status: 409, body: { success: false, error: 'Payment is not pending.' } };
-      }
-      // A captured payment for a superseded Pro price must never grant the
-      // current subscription. Record the event as handled so provider retries
-      // do not loop; leave the payment pending for explicit reconciliation.
-      if (!isCurrentProPrice(row)) {
-        await client.query('COMMIT');
-        return {
-          status: 200,
-          body: {
-            success: true,
-            activated: false,
-            manualReviewRequired: true,
-            code: 'PAYMENT_PRICE_REQUIRES_RECONCILIATION'
-          }
-        };
       }
       const updated = await client.query(
         `UPDATE payments SET status='verified',provider_payment_id=$1
