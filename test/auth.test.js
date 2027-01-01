@@ -130,6 +130,16 @@ async function run() {
   assert.equal(limited.status, 429);
   assert.equal(failedLookups, 11);
   console.log('PASS: Login attempts are limited after ten failed attempts in the shared database window');
+  const unavailableLogin = await auth.login({
+    async query() { throw new Error('database unavailable'); }
+  }, {
+    socket: { remoteAddress: 'auth-test-database-failure' },
+    headers: {}
+  }, { setHeader() {} }, 'tester@example.com', 'correct-horse-battery-staple');
+  assert.equal(unavailableLogin.status, 503);
+  assert.match(unavailableLogin.error, /temporarily unavailable/i);
+  console.log('PASS: Login fails with a controlled 503 when shared rate-limit storage is unavailable');
+
 
 
   // Email verification: valid tokens are hashed before lookup, consumed once,
