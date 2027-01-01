@@ -83,6 +83,57 @@ async function run() {
   assert.equal(recovered.body.orderId, 'order_123abc');
   assert.equal(recovered.body.receipt, receipt);
 
+  // A second create-order request must reuse the existing pending receipt
+  // rather than issuing another provider POST.
+  const { createPaymentOrder } = require('../payments/order-service');
+  let providerCalls = 0;
+  let insertedRecords = 0;
+  const pendingReceipt = 'dm_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const pendingPool = {
+    async connect() {
+      return {
+        async query(sql) {
+          if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+          if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+          if (sql.includes('SELECT id,provider_receipt')) {
+            return { rows: [{ id: 77, provider_receipt: pendingReceipt }] };
+          }
+          if (sql.includes('INSERT INTO payments')) {
+            insertedRecords++;
+            return { rows: [{ id: 78 }] };
+          }
+          throw new Error('Unexpected transaction query: ' + sql);
+        },
+        release() {}
+      };
+    },
+    async query(sql) {
+      if (sql.includes('SELECT id,provider_order_id')) {
+        return { rows: [{
+          id: 77,
+          provider_order_id: null,
+          provider_receipt: pendingReceipt,
+          amount_paise: 49900,
+          currency: 'INR',
+          status: 'pending'
+        }] };
+      }
+      throw new Error('Unexpected pool query: ' + sql);
+    }
+  };
+  const reused = await createPaymentOrder({
+    pool: pendingPool, userId, keyId, keySecret: 'secret',
+    fetchImpl: async url => {
+      providerCalls++;
+      assert.match(url, /\/orders\?/);
+      return { ok: true, json: async () => ({ items: [] }) };
+    }
+  });
+  assert.equal(reused.status, 404);
+  assert.equal(reused.body.code, 'PAYMENT_ORDER_NOT_FOUND_YET');
+  assert.equal(providerCalls, 1);
+  assert.equal(insertedRecords, 0);
+
   console.log('Payment order recovery tests passed.');
 }
 
