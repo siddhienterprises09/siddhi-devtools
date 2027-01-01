@@ -2,16 +2,21 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const isAllowedPackageVersion = require('./package-version');
 
 function writeOutput(name, value) {
   const outputFile = process.env.GITHUB_OUTPUT;
   if (!outputFile) return;
-  const delimiter = 'DEVMATE_' + Math.random().toString(16).slice(2);
+  const text = String(value);
+  let delimiter;
+  do {
+    delimiter = 'DEVMATE_' + crypto.randomBytes(16).toString('hex');
+  } while (text.includes(delimiter));
   fs.appendFileSync(
     outputFile,
-    name + '<<' + delimiter + '\n' + String(value) + '\n' + delimiter + '\n',
+    name + '<<' + delimiter + '\n' + text + '\n' + delimiter + '\n',
     { encoding: 'utf8', mode: 0o600 }
   );
 }
