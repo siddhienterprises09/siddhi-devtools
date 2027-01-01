@@ -15,6 +15,17 @@ function deferred() {
 }
 
 async function setup() {
+  if (process.env.PAYMENT_TEST_ALLOW_DESTRUCTIVE !== '1') {
+    throw new Error('Refusing destructive payment test setup without PAYMENT_TEST_ALLOW_DESTRUCTIVE=1.');
+  }
+  const expectedDatabase = process.env.PAYMENT_TEST_EXPECTED_DATABASE;
+  if (!expectedDatabase || !/^[a-z0-9_]+$/i.test(expectedDatabase)) {
+    throw new Error('PAYMENT_TEST_EXPECTED_DATABASE must name the disposable test database.');
+  }
+  const database = await pool.query('SELECT current_database() AS name');
+  if (database.rows[0]?.name !== expectedDatabase || !/_tests?$/i.test(expectedDatabase)) {
+    throw new Error('Refusing to drop payments table: connected database name does not match the expected disposable test database.');
+  }
   await pool.query('DROP TABLE IF EXISTS payments');
   await pool.query(`CREATE TABLE payments (
     id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
@@ -83,9 +94,11 @@ async function concurrentCreate() {
   });
 
   await Promise.all([firstPostStarted.promise, bothTransactionsEntered.promise]);
-  await recoveryLookupStarted.promise;
+  // The first request must finish its provider POST before the second can
+  // acquire the advisory lock and begin provider recovery.
   releaseProviderPost.resolve();
   const firstResult = await first;
+  await recoveryLookupStarted.promise;
   releaseRecoveryLookup.resolve();
   const secondResult = await second;
   const results = [firstResult, secondResult];
