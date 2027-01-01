@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { hasActiveProSubscription } = require('../security/subscription-access');
+const { hasActiveProSubscription, findActiveProSubscription } = require('../security/subscription-access');
 const now = Date.parse('2026-12-31T12:00:00Z');
 const active = { plan:'pro', status:'active', starts_at:'2026-12-01T00:00:00Z', expires_at:'2027-01-01T00:00:00Z' };
 assert.equal(hasActiveProSubscription(active, now), true);
@@ -11,4 +11,7 @@ assert.equal(hasActiveProSubscription({ ...active, starts_at:'2027-01-01T00:00:0
 assert.equal(hasActiveProSubscription({ ...active, status:'cancelled' }, now), false);
 assert.equal(hasActiveProSubscription({ ...active, plan:'free' }, now), false);
 assert.equal(hasActiveProSubscription(null, now), false);
-console.log('PASS: Pro access requires a valid, finite subscription expiry');
+const queuedRenewal = { ...active, starts_at:'2027-01-01T00:00:00Z', expires_at:'2027-01-31T00:00:00Z' };
+assert.equal(findActiveProSubscription([queuedRenewal, active], now), active);
+assert.equal(findActiveProSubscription([queuedRenewal], now), null);
+console.log('PASS: Pro access remains active during a queued renewal and requires a valid expiry');
