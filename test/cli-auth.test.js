@@ -1,0 +1,79 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const auth = require('../auth');
+
+async function run() {
+  const calls = [];
+  const pool = {
+    async query(sql, values = []) {
+      calls.push({ sql, values });
+      if (sql.includes('INSERT INTO api_tokens')) return { rows: [], rowCount: 1 };
+      if (sql.includes('UPDATE api_tokens t')) {
+        return { rows: [{ id: '7', email: 'cli-test@example.com', role: 'user', token_id: '3' }], rowCount: 1 };
+      }
+      if (sql.includes('UPDATE api_tokens SET revoked_at')) return { rows: [{ id: '3' }], rowCount: 1 };
+      throw new Error('Unexpected SQL: ' + sql);
+    }
+  };
+
+  const issued = await auth.createCliToken(pool, { id: '7' }, 'Phase 4 test');
+  assert.match(issued.token, /^sdv_[a-f0-9]{64}$/);
+  assert.ok(issued.expiresAt instanceof Date);
+  assert.ok(issued.expiresAt.getTime() > Date.now());
+
+  const insert = calls.find(item => item.sql.includes('INSERT INTO api_tokens'));
+  const expectedHash = crypto.createHash('sha256').update(issued.token).digest('hex');
+  assert.equal(insert.values[1], expectedHash);
+  assert.notEqual(insert.values[1], issued.token);
+  assert.equal(insert.values[2], issued.token.slice(0, 12));
+  console.log('PASS: CLI token is random, time-limited, and only its SHA-256 hash is stored');
+
+  const current = await auth.currentCliUser(pool, {
+    headers: { authorization: 'Bearer ' + issued.token }
+  });
+  assert.equal(current.email, 'cli-test@example.com');
+  const lookup = calls.find(item => item.sql.includes('UPDATE api_tokens t'));
+  assert.equal(lookup.values[0], expectedHash);
+  assert.match(lookup.sql, /revoked_at IS NULL/);
+  assert.match(lookup.sql, /expires_at > NOW\(\)/);
+  console.log('PASS: CLI identity lookup rejects expired and revoked tokens');
+
+  const invalid = await auth.currentCliUser(pool, {
+    headers: { authorization: 'Bearer malformed' }
+  });
+  assert.equal(invalid, null);
+  console.log('PASS: Malformed bearer tokens are rejected');
+
+  const revoked = await auth.revokeCliToken(pool, {
+    headers: { authorization: 'Bearer ' + issued.token }
+  });
+  assert.equal(revoked.status, 200);
+  const revoke = calls.find(item => item.sql.includes('UPDATE api_tokens SET revoked_at'));
+  assert.equal(revoke.values[0], expectedHash);
+  assert.match(revoke.sql, /revoked_at IS NULL/);
+  assert.match(revoke.sql, /expires_at > NOW\(\)/);
+  console.log('PASS: CLI logout revokes the server-side token');
+
+  const missing = await auth.revokeCliToken(pool, { headers: {} });
+  assert.equal(missing.status, 401);
+  console.log('PASS: Revocation requires a valid bearer token');
+
+  let dbCalls = 0;
+  const invalidPool = { async query() { dbCalls++; throw new Error('must not query'); } };
+  const noUser = await auth.createCliToken(invalidPool, null);
+  assert.fail('Expected missing user to reject');
+}
+
+run().then(() => {
+  console.log('All CLI authentication tests passed.');
+}).catch(error => {
+  if (error && /Authenticated user is required/.test(error.message)) {
+    console.log('PASS: Token creation requires an authenticated user');
+    console.log('All CLI authentication tests passed.');
+    return;
+  }
+  console.error('CLI AUTH TEST FAILED:', error);
+  process.exitCode = 1;
+});
