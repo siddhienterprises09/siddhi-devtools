@@ -1,0 +1,132 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { Pool } = require('pg');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const databaseUrl = process.env.AUTH_ROUTE_TEST_DATABASE_URL;
+const expectedDatabase = 'devmate_auth_route_tests';
+if (process.env.AUTH_ROUTE_TEST_ALLOW_SCHEMA !== '1' || !databaseUrl ||
+    process.env.AUTH_ROUTE_TEST_EXPECTED_DATABASE !== expectedDatabase) {
+  throw new Error('Refusing auth route tests without explicit isolated database guard.');
+}
+const parsed = new URL(databaseUrl);
+if (decodeURIComponent(parsed.pathname.slice(1)) !== expectedDatabase ||
+    !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) {
+  throw new Error('Auth route tests may only use the named local disposable database.');
+}
+
+const pool = new Pool({ connectionString: databaseUrl });
+const accessKey = 'c'.repeat(64);
+let nextPort = 3240;
+
+async function startServer() {
+  const port = nextPort++;
+  const child = spawn(process.execPath, ['server.js'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      DATABASE_URL: databaseUrl,
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      DEVMATE_ACCESS_KEY: accessKey
+    },
+    stdio: 'ignore'
+  });
+  const baseUrl = 'http://127.0.0.1:' + port;
+  try {
+    for (let attempt = 0; attempt < 80; attempt++) {
+      if (child.exitCode !== null) throw new Error('DevMate server exited during auth route test startup.');
+      try {
+        const response = await fetch(baseUrl + '/api/health');
+        if (response.ok) return { child, baseUrl };
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error('DevMate server did not become ready for auth route tests.');
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+}
+
+async function stopServer(child) {
+  if (!child || child.exitCode !== null) return;
+  child.kill();
+  await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(), 2000);
+    child.once('close', () => { clearTimeout(timer); resolve(); });
+  });
+}
+
+async function post(baseUrl, route, body) {
+  return fetch(baseUrl + route, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: baseUrl,
+      'X-DevMate-Key': accessKey
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+async function checkRoute({ route, body, allowedCount, expectedStatus, label }) {
+  await pool.query('TRUNCATE rate_limit_counters');
+  const { child, baseUrl } = await startServer();
+  try {
+    for (let i = 0; i < allowedCount; i++) {
+      const response = await post(baseUrl, route, body);
+      assert.equal(response.status, expectedStatus, label + ' request ' + (i + 1));
+    }
+    const blocked = await post(baseUrl, route, body);
+    assert.equal(blocked.status, 429, label + ' must be throttled at the configured limit + 1');
+    console.log('PASS: HTTP ' + label + ' route enforces its shared PostgreSQL rate limit');
+  } finally {
+    await stopServer(child);
+  }
+}
+
+async function run() {
+  try {
+    await pool.query(fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8'));
+    await checkRoute({
+      route: '/api/auth/register',
+      body: { email: 'route-register@example.invalid', password: 'correct-horse-battery-staple' },
+      allowedCount: 5,
+      expectedStatus: 503,
+      label: 'registration'
+    });
+    await checkRoute({
+      route: '/api/auth/login',
+      body: { email: 'missing-login@example.invalid', password: 'not-the-password' },
+      allowedCount: 10,
+      expectedStatus: 401,
+      label: 'login'
+    });
+    await checkRoute({
+      route: '/api/auth/verify',
+      body: { token: 'a'.repeat(64) },
+      allowedCount: 20,
+      expectedStatus: 400,
+      label: 'email verification'
+    });
+    await checkRoute({
+      route: '/api/auth/resend-verification',
+      body: { email: 'missing-resend@example.invalid' },
+      allowedCount: 3,
+      expectedStatus: 200,
+      label: 'resend verification'
+    });
+    console.log('All DevMate authentication HTTP rate-limit integration tests passed.');
+  } finally {
+    await pool.end();
+  }
+}
+
+run().catch(error => {
+  console.error('AUTH ROUTE INTEGRATION TEST FAILED:', error);
+  process.exitCode = 1;
+});
