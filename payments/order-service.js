@@ -24,21 +24,60 @@ async function createPaymentOrder({
   keySecret,
   fetchImpl = fetch
 }) {
-  const receipt = makeReceipt();
+  // Serialize order creation per account. Reuse an existing pending record
+  // so parallel tabs/devices cannot create separate provider orders.
+  const client = await pool.connect();
+  let receipt;
+  let paymentRecordId;
+  let existingPending = false;
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('devmate-payment-order:' || $1::text, 0))",
+      [userId]
+    );
+    const pending = await client.query(
+      `SELECT id,provider_receipt
+       FROM payments
+       WHERE user_id=$1 AND provider='razorpay' AND status='pending'
+       ORDER BY created_at DESC,id DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [userId]
+    );
+    if (pending.rows[0]) {
+      paymentRecordId = pending.rows[0].id;
+      receipt = pending.rows[0].provider_receipt;
+      existingPending = true;
+      if (typeof receipt !== 'string' || !receipt) {
+        throw new Error('Existing pending payment has no recovery receipt.');
+      }
+    } else {
+      receipt = makeReceipt();
+      const inserted = await client.query(
+        `INSERT INTO payments
+         (user_id,provider,provider_receipt,amount_paise,currency,status)
+         VALUES ($1,'razorpay',$2,$3,'INR','pending')
+         RETURNING id`,
+        [userId, receipt, ORDER_AMOUNT_PAISE]
+      );
+      paymentRecordId = inserted.rows[0]?.id;
+      if (!paymentRecordId) {
+        throw new Error('Payment recovery record could not be created.');
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 
-  // Persist a recovery reference before calling the external provider. If the
-  // provider succeeds while the database is unavailable, the order can later
-  // be found by its unique receipt.
-  const inserted = await pool.query(
-    `INSERT INTO payments
-     (user_id,provider,provider_receipt,amount_paise,currency,status)
-     VALUES ($1,'razorpay',$2,$3,'INR','pending')
-     RETURNING id`,
-    [userId, receipt, ORDER_AMOUNT_PAISE]
-  );
-  const paymentRecordId = inserted.rows[0]?.id;
-  if (!paymentRecordId) {
-    throw new Error('Payment recovery record could not be created.');
+  if (existingPending) {
+    return recoverPaymentOrder({
+      pool, userId, receipt, keyId, keySecret, fetchImpl
+    });
   }
 
   let response;
