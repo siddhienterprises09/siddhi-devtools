@@ -202,7 +202,17 @@ async function register(pool, email, password) {
     return { status: 400, error: 'Password must be 12 to 128 characters.' };
   }
 
+  const production = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
   const verificationRequired = Boolean(smtpConfig());
+
+  // Production accounts must never be created without a working verification
+  // configuration. Development may continue to use unverified local accounts.
+  if (production && !verificationRequired) {
+    return {
+      status: 503,
+      error: 'Email verification is temporarily unavailable. Please try again later.'
+    };
+  }
   const passwordHash = await hashPassword(password);
   const client = await pool.connect();
   let user;
