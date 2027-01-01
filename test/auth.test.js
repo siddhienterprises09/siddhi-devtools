@@ -235,7 +235,7 @@ async function run() {
     async connect() { return availableResendClient; }
   }, 'tester@example.com');
   assert.equal(availableResend.status, 200);
-  assert.ok(availableResendQueries.some(item => item.sql.includes('SELECT id FROM users WHERE id = $1 FOR UPDATE')));
+  assert.ok(availableResendQueries.some(item => item.sql.includes('pg_advisory_xact_lock(hashtextextended')));
   assert.ok(availableResendQueries.some(item => item.sql.includes('INSERT INTO email_verification_tokens')));
   assert.ok(availableResendQueries.some(item => item.sql === 'COMMIT'));
   console.log('PASS: Verification resend issues a fresh token after the cooldown expires');
