@@ -1100,12 +1100,20 @@ const server = http.createServer(async (req, res) => {
         await client.query('BEGIN');
         await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [paymentUser.id]);
         const locked = await client.query(
-          'SELECT status,provider_payment_id FROM payments WHERE id=$1 AND user_id=$2 FOR UPDATE',
+          'SELECT status,provider_payment_id,amount_paise,currency FROM payments WHERE id=$1 AND user_id=$2 FOR UPDATE',
           [payment.id,paymentUser.id]
         );
         const current = locked.rows[0];
 
         if (!current) throw new Error('Payment record not found.');
+        if (current.status === 'pending' && !isCurrentProPrice(current)) {
+          await client.query('ROLLBACK');
+          return send(res,409,{
+            success:false,
+            code:'PAYMENT_ORDER_PRICE_CHANGED',
+            error:'This pending payment uses an older amount or currency and cannot activate the current Pro plan; contact support for reconciliation.'
+          });
+        }
         if (current.status === 'verified') {
           await client.query('ROLLBACK');
           if (current.provider_payment_id === paymentId)
