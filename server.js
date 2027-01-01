@@ -300,6 +300,39 @@ function readBody(req, res) {
   });
 }
 
+function readRawBody(req, res) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let rejected = false;
+
+    req.on('data', chunk => {
+      size += chunk.length;
+
+      if (size > MAX_BODY) {
+        rejected = true;
+        send(res, 413, {
+          success: false,
+          error: 'Request body exceeds the allowed size.'
+        });
+        resolve(null);
+        req.pause();
+        return;
+      }
+
+      chunks.push(Buffer.from(chunk));
+    });
+
+    req.on('end', () => {
+      if (!rejected) resolve(Buffer.concat(chunks));
+    });
+
+    req.on('error', err => {
+      if (!rejected) reject(err);
+    });
+  });
+}
+
 function getLineInfo(log) {
   const patterns = [
     /(?:at\s+)?([A-Za-z0-9_./\\-]+\.(?:js|jsx|ts|tsx|json|gradle|java)):(\d+):(\d+)/i,
@@ -864,7 +897,8 @@ const server = http.createServer(async (req, res) => {
       '/api/auth/logout',
       '/api/auth/me',
       '/api/auth/verify',
-      '/api/auth/resend-verification'
+      '/api/auth/resend-verification',
+      '/api/payments/webhook'
     ].includes(url.pathname)
   ) {
     const suppliedKey = req.headers['x-devmate-key'];
@@ -944,6 +978,42 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+
+  // Razorpay webhook: provider-authenticated by HMAC signature, not the DevMate access key.
+  if (url.pathname === '/api/payments/webhook') {
+    if (req.method !== 'POST') return send(res,405,{success:false,error:'Method not allowed.'});
+    if (!dbPool) return send(res,503,{success:false,error:'Payment service unavailable.'});
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json')
+      return send(res,415,{success:false,error:'Use application/json.'});
+    if (!rateLimit(req,res)) return;
+
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (typeof webhookSecret !== 'string' || !webhookSecret) {
+      return send(res,503,{success:false,error:'Payment webhook is not configured.'});
+    }
+
+    const rawBody = await readRawBody(req,res);
+    if (rawBody === null || res.writableEnded) return;
+    const signature = req.headers['x-razorpay-signature'];
+    const { verifyRazorpayWebhookSignature, activateCapturedPaymentFromWebhook } =
+      require('./payments/webhook-service');
+
+    if (!verifyRazorpayWebhookSignature(rawBody, signature, webhookSecret)) {
+      return send(res,400,{success:false,error:'Webhook signature verification failed.'});
+    }
+
+    let event;
+    try { event = JSON.parse(rawBody.toString('utf8')); }
+    catch { return send(res,400,{success:false,error:'Invalid webhook JSON.'}); }
+
+    try {
+      const result = await activateCapturedPaymentFromWebhook({pool:dbPool,event});
+      return send(res,200,{success:true,...result});
+    } catch (error) {
+      console.error('Razorpay webhook processing failed:', error && error.message ? error.message : 'Unknown error');
+      return send(res,503,{success:false,error:'Webhook processing is temporarily unavailable. Provider retry is safe.'});
+    }
+  }
 
   // Razorpay Sandbox payment APIs
   if (url.pathname.startsWith('/api/payments/')) {
