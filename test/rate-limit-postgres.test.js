@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { Pool } = require('pg');
 const { consumeRateLimit } = require('../security/rate-limit');
+const { assertIsolatedTestDatabase } = require('./postgres-test-database-guard');
 
 async function run() {
   const databaseUrl = process.env.RATE_LIMIT_TEST_DATABASE_URL;
@@ -11,14 +12,15 @@ async function run() {
       !databaseUrl || expectedDatabase !== 'devmate_rate_limit_tests') {
     throw new Error('Refusing PostgreSQL rate-limit test without the explicit isolated database guard.');
   }
-  const parsed = new URL(databaseUrl);
-  if (decodeURIComponent(parsed.pathname.slice(1)) !== expectedDatabase ||
-      !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) {
-    throw new Error('Rate-limit tests may only use the named local disposable database.');
-  }
-
   const pool = new Pool({ connectionString: databaseUrl, max: 20 });
   try {
+    await assertIsolatedTestDatabase({
+      pool,
+      connectionString: databaseUrl,
+      expectedDatabase,
+      allowSchema: process.env.RATE_LIMIT_TEST_ALLOW_SCHEMA,
+      label: 'PostgreSQL rate-limit test'
+    });
     await pool.query(`
       CREATE TABLE IF NOT EXISTS rate_limit_counters (
         bucket_key TEXT PRIMARY KEY,
