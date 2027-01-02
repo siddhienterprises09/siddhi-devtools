@@ -14,6 +14,7 @@ async function run() {
     process.env.SMTP_PORT = '587';
     process.env.SMTP_USER = 'test-user';
     process.env.SMTP_PASS = 'test-password-placeholder';
+    process.env.SMTP_FROM = 'test@example.test';
     process.env.APP_BASE_URL = 'https://devmate.example.test';
     process.env.SMTP_SECURE = 'true';
     const startTls = auth.smtpConfig();
