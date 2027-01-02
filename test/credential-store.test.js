@@ -28,7 +28,7 @@ try {
   const collision = file + '.tmp-' + 'b'.repeat(32);
   fs.writeFileSync(collision, 'keep me');
   assert.throws(() => saveCliToken(token, file, {
-    randomBytes: () => Buffer.from('b'.repeat(16))
+    randomBytes: () => Buffer.from('b'.repeat(32), 'hex')
   }), /EEXIST/);
   assert.equal(fs.readFileSync(collision, 'utf8'), 'keep me');
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { token });
@@ -67,7 +67,7 @@ try {
   fs.writeFileSync(collisionPath, 'do not delete');
   assert.throws(() => saveCliToken(token, winFile, {
     platform: 'win32', identity: 'TEST\\user',
-    randomBytes: () => Buffer.from('c'.repeat(16)),
+    randomBytes: () => Buffer.from('c'.repeat(32), 'hex'),
     spawnSync: () => ({ status: 0, stdout: '' })
   }), /EEXIST/);
   assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'do not delete');
