@@ -186,6 +186,22 @@ try {
   engine.rollback(created.transactionId);
   assert.equal(fs.existsSync(path.join(root, 'new-file.txt')), false);
 
+  // Existing POSIX mode bits survive Smart Fix apply and rollback.
+  if (process.platform !== 'win32') {
+    const privateFile = path.join(root, 'private-config.txt');
+    fs.writeFileSync(privateFile, 'private original\\n', { mode: 0o600 });
+    fs.chmodSync(privateFile, 0o600);
+    const modePreview = engine.preview(root, [
+      { path: 'private-config.txt', content: 'private updated\\n' }
+    ]);
+    engine.approve(modePreview.previewId);
+    const modeApplied = engine.apply(modePreview.previewId);
+    assert.equal(fs.statSync(privateFile).mode & 0o7777, 0o600);
+    engine.rollback(modeApplied.transactionId);
+    assert.equal(fs.statSync(privateFile).mode & 0o7777, 0o600);
+    assert.equal(fs.readFileSync(privateFile, 'utf8'), 'private original\\n');
+  }
+
   console.log('Smart Fix safety and rollback tests passed.');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
