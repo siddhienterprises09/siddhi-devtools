@@ -193,9 +193,10 @@ function createSmartFixEngine(options = {}) {
 
     const files = changes.map(change => {
       const target = resolveSafe(project, change.path);
-      const exists = fs.existsSync(target);
+      const originalStat = lstatOrNull(target);
+      const exists = originalStat !== null;
 
-      if (exists && !fs.lstatSync(target).isFile()) {
+      if (exists && (!originalStat.isFile() || originalStat.isSymbolicLink())) {
         throw new Error('Target is not a regular file: ' + change.path);
       }
 
@@ -216,6 +217,7 @@ function createSmartFixEngine(options = {}) {
         path: change.path,
         exists,
         beforeHash: original ? hash(original) : null,
+        beforeMode: originalStat ? (originalStat.mode & 0o7777) : null,
         afterHash: hash(proposed),
         before: original ? original.toString('utf8') : null,
         after: change.content
@@ -267,7 +269,7 @@ function createSmartFixEngine(options = {}) {
     };
   }
 
-  function atomicWrite(target, content) {
+  function atomicWrite(target, content, mode = null) {
     const directory = path.dirname(target);
 
     const temp = path.join(
@@ -277,6 +279,12 @@ function createSmartFixEngine(options = {}) {
 
     try {
       fs.writeFileSync(temp, content, { flag: 'wx' });
+      // Preserve POSIX permission bits when replacing an existing file.
+      // Node's chmod mode bits do not preserve Windows ACLs; that remains a
+      // separate platform-specific hardening requirement.
+      if (mode !== null && process.platform !== 'win32') {
+        fs.chmodSync(temp, mode & 0o7777);
+      }
       fs.renameSync(temp, target);
     } catch (error) {
       try {
@@ -318,8 +326,9 @@ function createSmartFixEngine(options = {}) {
 
       const current = exists ? fs.readFileSync(target) : null;
       const currentHash = current ? hash(current) : null;
+      const currentMode = exists ? (fs.lstatSync(target).mode & 0o7777) : null;
 
-      if (currentHash !== file.beforeHash) {
+      if (currentHash !== file.beforeHash || currentMode !== file.beforeMode) {
         throw new Error('File modified since preview: ' + file.path);
       }
     }
@@ -340,10 +349,13 @@ function createSmartFixEngine(options = {}) {
           throw new Error('File changed before write: ' + file.path);
         }
 
+        const originalStat = exists ? fs.lstatSync(target) : null;
         const original = exists ? fs.readFileSync(target) : null;
+        const originalMode = originalStat ? (originalStat.mode & 0o7777) : null;
 
         if (
-          (original ? hash(original) : null) !== file.beforeHash
+          (original ? hash(original) : null) !== file.beforeHash ||
+          originalMode !== file.beforeMode
         ) {
           throw new Error('File modified before write: ' + file.path);
         }
@@ -351,6 +363,7 @@ function createSmartFixEngine(options = {}) {
         backups.push({
           path: file.path,
           content: original,
+          mode: originalMode,
           appliedHash: file.afterHash
         });
 
@@ -394,7 +407,7 @@ function createSmartFixEngine(options = {}) {
               fs.unlinkSync(target);
             }
           } else {
-            atomicWrite(target, backup.content);
+            atomicWrite(target, backup.content, backup.mode);
           }
         } catch (_) {
           restorationErrors++;
@@ -488,7 +501,7 @@ function createSmartFixEngine(options = {}) {
       if (backup.content === null) {
         fs.unlinkSync(target);
       } else {
-        atomicWrite(target, backup.content);
+        atomicWrite(target, backup.content, backup.mode);
       }
 
       const restoredStat = lstatOrNull(target);
