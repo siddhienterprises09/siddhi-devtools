@@ -116,3 +116,20 @@ ON email_verification_tokens(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_email_verification_expiry
 ON email_verification_tokens(expires_at);
+
+
+-- Link each Pro subscription grant to the payment that funded it.
+ALTER TABLE subscriptions
+ADD COLUMN IF NOT EXISTS source_payment_id BIGINT REFERENCES payments(id);
+
+CREATE TABLE IF NOT EXISTS payment_refunds (
+    id BIGSERIAL PRIMARY KEY,
+    payment_id BIGINT NOT NULL REFERENCES payments(id),
+    provider_refund_id TEXT NOT NULL UNIQUE,
+    amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+    status TEXT NOT NULL CHECK (status IN ('processed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment
+ON payment_refunds(payment_id);
