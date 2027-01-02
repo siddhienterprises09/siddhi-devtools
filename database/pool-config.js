@@ -14,7 +14,7 @@ function buildDatabasePoolConfig(env = process.env) {
 
   const production = env.NODE_ENV === 'production' || env.RENDER === 'true';
   const urlSslMode = parsed.searchParams.get('sslmode');
-  const defaultSslMode = env.RENDER === 'true' ? 'require' : 'verify-full';
+  const defaultSslMode = 'verify-full';
   const sslMode = String(env.PGSSLMODE || urlSslMode || defaultSslMode).toLowerCase();
 
   if (sslMode === 'disable') {
@@ -31,6 +31,10 @@ function buildDatabasePoolConfig(env = process.env) {
 
   if (!['verify-full', 'verify-ca', 'require'].includes(sslMode)) {
     throw new Error('Unsupported or insecure PGSSLMODE. Use verify-full, verify-ca, or require.');
+  }
+
+  if (production && sslMode !== 'verify-full') {
+    throw new Error('Production PostgreSQL connections require PGSSLMODE=verify-full for certificate and hostname validation.');
   }
 
   for (const key of ['sslmode', 'sslrootcert']) parsed.searchParams.delete(key);
