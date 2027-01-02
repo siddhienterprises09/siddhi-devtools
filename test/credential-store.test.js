@@ -52,6 +52,16 @@ try {
   assert.deepEqual(fs.readdirSync(winHome), ['credentials.json']);
   console.log('PASS: simulated icacls spawn failure cleans up only the owned temporary file');
 
+  const successFile = path.join(winHome, 'successful.json');
+  let successAclCalls = 0;
+  saveCliToken(token, successFile, {
+    platform: 'win32', identity: 'TEST\\\\user',
+    spawnSync: () => { successAclCalls++; return { status: 0, stdout: '' }; }
+  });
+  assert.equal(successAclCalls, 4, 'directory and empty-file ACLs must each be hardened and verified');
+  assert.deepEqual(JSON.parse(fs.readFileSync(successFile, 'utf8')), { token });
+  console.log('PASS: simulated Windows ACL hardening completes before credential bytes are written');
+
   const collisionPath = winFile + '.tmp-' + 'c'.repeat(32);
   fs.writeFileSync(collisionPath, 'do not delete');
   assert.throws(() => saveCliToken(token, winFile, {
@@ -62,9 +72,9 @@ try {
   assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'do not delete');
   fs.unlinkSync(collisionPath);
   console.log('PASS: simulated Windows exclusive-create collision preserves an existing path');
-  fs.rmSync(winHome, { recursive: true, force: true });
 } finally {
   fs.rmSync(home, { recursive: true, force: true });
+  if (typeof winHome !== 'undefined') fs.rmSync(winHome, { recursive: true, force: true });
 }
 
 console.log('All credential-store tests passed.');
