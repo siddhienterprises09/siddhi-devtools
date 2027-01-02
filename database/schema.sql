@@ -133,3 +133,14 @@ CREATE TABLE IF NOT EXISTS payment_refunds (
 
 CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment
 ON payment_refunds(payment_id);
+
+
+-- Shared fixed-window rate limits across application instances.
+CREATE TABLE IF NOT EXISTS rate_limit_counters (
+    bucket_key TEXT PRIMARY KEY,
+    window_id BIGINT NOT NULL,
+    request_count INTEGER NOT NULL CHECK (request_count > 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_updated
+    ON rate_limit_counters(updated_at);
