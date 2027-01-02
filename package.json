@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "cli": "node bin/siddhi.js",
-    "test": "node test/payment-runtime-config.test.js && node test/payment-webhook.test.js && node test/payment-order-service.test.js && node test/subscription-access.test.js && node test/agent-path.test.js && node test/local-request.test.js && node test/database-pool-config.test.js && node test/startup-readiness.test.js && node test/doctor.test.js && node test/ai-patch.test.js && node test/smart-fix.test.js && node test/server.test.js && node test/auth.test.js && node test/doctor-stdin.test.js && node test/extension.test.js"
+    "test": "node test/payment-runtime-config.test.js && node test/payment-webhook.test.js && node test/payment-order-service.test.js && node test/subscription-access.test.js && node test/agent-project-scope.test.js && node test/agent-path.test.js && node test/local-request.test.js && node test/database-pool-config.test.js && node test/startup-readiness.test.js && node test/doctor.test.js && node test/ai-patch.test.js && node test/smart-fix.test.js && node test/server.test.js && node test/auth.test.js && node test/doctor-stdin.test.js && node test/extension.test.js"
   },
   "keywords": [
     "devmate",
