@@ -107,6 +107,33 @@ async function run() {
     assert.equal(payment.rows[0].status, 'pending');
     assert.equal(payment.rows[0].provider_payment_id, null);
 
+    const inconsistentOrderBody = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: { entity: {
+          id: paymentId,
+          order_id: orderId,
+          amount: 49900,
+          currency: 'INR',
+          status: 'captured',
+          captured: true
+        } },
+        order: { entity: { id: 'order_differentroute999' } }
+      }
+    });
+    const inconsistentOrder = await postWebhook(
+      inconsistentOrderBody,
+      sign(inconsistentOrderBody)
+    );
+    assert.equal(inconsistentOrder.status, 200);
+    assert.equal((await inconsistentOrder.json()).reason, 'order_id_mismatch');
+    payment = await pool.query(
+      'SELECT status,provider_payment_id FROM payments WHERE id=$1',
+      [inserted.rows[0].id]
+    );
+    assert.equal(payment.rows[0].status, 'pending');
+    assert.equal(payment.rows[0].provider_payment_id, null);
+
     const captured = await postWebhook(rawBody, sign(rawBody));
     assert.equal(captured.status, 200);
     const capturedBody = await captured.json();
