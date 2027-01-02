@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { createSmartFixEngine } = require('./smart-fix');
 const { applyAiPatches } = require('./ai-patch');
 const { normalizeProjectRelativePath } = require('./path-normalization');
+const { resolveApprovedProjectRoot } = require('./agent-project-scope');
 
 const HOST = '127.0.0.1';
 const PORT = 4177;
@@ -82,7 +83,7 @@ function getProject(projectPath) {
     throw new Error('Enter a valid absolute project path.');
   }
 
-  const root = fs.realpathSync(projectPath);
+  const root = resolveApprovedProjectRoot(projectPath);
 
   if (!fs.statSync(root).isDirectory()) {
     throw new Error('Project path is not a directory.');
@@ -122,7 +123,7 @@ function diagnoseProject(projectPath) {
     throw new Error('Provide a valid absolute project folder path.');
   }
 
-  const root = fs.realpathSync(projectPath);
+  const root = resolveApprovedProjectRoot(projectPath);
 
   if (!fs.statSync(root).isDirectory()) {
     throw new Error('Project path is not a directory.');
