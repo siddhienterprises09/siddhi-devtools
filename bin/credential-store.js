@@ -16,8 +16,8 @@ function saveCliToken(token, filePath, options = {}) {
 
   try {
     fsImpl.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-    fsImpl.writeFileSync(tempPath, JSON.stringify({ token }) + '\n', { mode: 0o600, flag: 'wx' });
     tempCreated = true;
+    fsImpl.writeFileSync(tempPath, JSON.stringify({ token }) + '\n', { mode: 0o600, flag: 'wx' });
     if (platform !== 'win32') {
       fsImpl.chmodSync(tempPath, 0o600);
     } else {
