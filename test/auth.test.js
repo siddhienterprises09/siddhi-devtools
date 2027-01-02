@@ -10,7 +10,7 @@ async function run() {
   try {
     process.env.NODE_ENV = 'production';
     process.env.RENDER = 'true';
-    process.env.SMTP_HOST = 'smtp.example.test';
+    process.env.SMTP_HOST = 'smtp.example.test\r\nBcc:attacker@example.test';
     process.env.SMTP_PORT = '587';
     process.env.SMTP_USER = 'test-user';
     process.env.SMTP_PASS = 'test-password-placeholder';
