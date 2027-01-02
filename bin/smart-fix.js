@@ -13,6 +13,31 @@ function createSmartFixEngine(options = {}) {
   const MAX_FILES = options.maxFiles || 20;
   const MAX_FILE_SIZE = options.maxFileSize || 1024 * 1024;
   const PREVIEW_TTL = options.previewTTL || 10 * 60 * 1000;
+  const MAX_PREVIEWS = options.maxPreviews || 20;
+  const MAX_APPLIED_TRANSACTIONS = options.maxAppliedTransactions || 20;
+  const MAX_RETAINED_BYTES = options.maxRetainedBytes || 64 * 1024 * 1024;
+
+  function cleanupExpiredPreviews(now = Date.now()) {
+    for (const [id, item] of previews) {
+      if (now - item.createdAt > PREVIEW_TTL) previews.delete(id);
+    }
+  }
+
+  function retainedBytes() {
+    let total = 0;
+    for (const item of previews.values()) {
+      for (const file of item.files) {
+        total += Buffer.byteLength(file.before || '', 'utf8');
+        total += Buffer.byteLength(file.after, 'utf8');
+      }
+    }
+    for (const item of applied.values()) {
+      for (const backup of item.backups) {
+        total += backup.content ? backup.content.length : 0;
+      }
+    }
+    return total;
+  }
 
   function hash(data) {
     return crypto.createHash('sha256').update(data).digest('hex');
@@ -187,6 +212,7 @@ function createSmartFixEngine(options = {}) {
   }
 
   function preview(root, changes, userId = 'local') {
+    cleanupExpiredPreviews();
     validateChanges(changes);
 
     const project = checkRoot(root);
@@ -222,6 +248,15 @@ function createSmartFixEngine(options = {}) {
       };
     });
 
+    const previewBytes = files.reduce((total, file) =>
+      total + Buffer.byteLength(file.before || '', 'utf8') + Buffer.byteLength(file.after, 'utf8'), 0);
+    if (previews.size >= MAX_PREVIEWS) {
+      throw new Error('Preview capacity reached; apply or discard an existing preview first');
+    }
+    if (retainedBytes() + previewBytes > MAX_RETAINED_BYTES) {
+      throw new Error('Smart Fix retained-data limit reached; roll back or clear existing work before creating another preview');
+    }
+
     const id = token();
 
     previews.set(id, {
@@ -247,6 +282,7 @@ function createSmartFixEngine(options = {}) {
   }
 
   function approve(previewId, userId = 'local') {
+    cleanupExpiredPreviews();
     const item = previews.get(previewId);
 
     if (!item || item.userId !== userId) {
@@ -290,6 +326,7 @@ function createSmartFixEngine(options = {}) {
   }
 
   function apply(previewId, userId = 'local') {
+    cleanupExpiredPreviews();
     const item = previews.get(previewId);
 
     if (!item || item.userId !== userId) {
@@ -306,6 +343,15 @@ function createSmartFixEngine(options = {}) {
     }
 
     checkRoot(item.root);
+
+    const backupBytes = item.files.reduce((total, file) =>
+      total + Buffer.byteLength(file.before || '', 'utf8'), 0);
+    if (applied.size >= MAX_APPLIED_TRANSACTIONS) {
+      throw new Error('Rollback capacity reached; complete an existing rollback before applying another fix');
+    }
+    if (retainedBytes() + backupBytes > MAX_RETAINED_BYTES) {
+      throw new Error('Rollback snapshot memory limit reached; complete existing rollbacks before applying this fix');
+    }
 
     // Verify every file before making any changes.
     for (const file of item.files) {
