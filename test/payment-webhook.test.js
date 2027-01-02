@@ -78,6 +78,23 @@ async function run() {
   assert.equal(pool.state.subscriptionInserts, 1);
   assert.equal(pool.state.released, true);
 
+  // Conflicting order IDs must be rejected before opening a database connection.
+  let mismatchConnectCalled = false;
+  const inconsistentOrderEvent = structuredClone(event);
+  inconsistentOrderEvent.payload.order = { entity: { id: 'order_other123' } };
+  const noConnectPool = {
+    async connect() {
+      mismatchConnectCalled = true;
+      throw new Error('Database must not be accessed for inconsistent webhook IDs.');
+    }
+  };
+  const inconsistentOrder = await activateCapturedPaymentFromWebhook({
+    pool: noConnectPool,
+    event: inconsistentOrderEvent
+  });
+  assert.deepEqual(inconsistentOrder, { handled: false, reason: 'order_id_mismatch' });
+  assert.equal(mismatchConnectCalled, false);
+
   const duplicatePool = makePool('verified', 'pay_sandbox123');
   const duplicate = await activateCapturedPaymentFromWebhook({ pool: duplicatePool, event });
   assert.equal(duplicate.duplicate, true);
