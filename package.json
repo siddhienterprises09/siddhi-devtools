@@ -3,6 +3,7 @@
   "version": "1.5.2",
   "description": "DevMate - Developer Problem Resolution Platform by Siddhi Enterprises",
   "main": "bin/siddhi.js",
+    "bin/api-url.js",
   "bin": {
     "siddhi": "bin/siddhi.js"
   },
