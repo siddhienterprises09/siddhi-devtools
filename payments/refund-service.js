@@ -45,7 +45,8 @@ async function processProcessedRefundWebhook({ pool, event }) {
        ON CONFLICT (provider_refund_id) DO NOTHING`,
       [payment.id, refundId, amount]
     );
-    if (inserted.rowCount === 0) {
+    const duplicate = inserted.rowCount === 0;
+    if (duplicate) {
       const existing = await client.query(
         'SELECT payment_id,amount_paise FROM payment_refunds WHERE provider_refund_id=$1',
         [refundId]
@@ -87,6 +88,7 @@ async function processProcessedRefundWebhook({ pool, event }) {
     return {
       handled: true,
       refunded: true,
+      duplicate,
       fullyRefunded,
       refundedPaise
     };
