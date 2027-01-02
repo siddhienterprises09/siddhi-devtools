@@ -3,43 +3,65 @@
 const assert = require('node:assert/strict');
 const { getRazorpayConfig } = require('../payments/runtime-config');
 
-const valid = {
+const testConfig = {
   RAZORPAY_MODE: 'test',
   RAZORPAY_KEY_ID: 'rzp_test_example123',
   RAZORPAY_KEY_SECRET: 'test-secret'
+};
+
+const liveConfig = {
+  RAZORPAY_MODE: 'live',
+  RAZORPAY_KEY_ID: 'rzp_live_example123',
+  RAZORPAY_KEY_SECRET: 'live-secret'
 };
 
 assert.deepEqual(getRazorpayConfig({}), {
   ok: false,
   status: 503,
   code: 'PAYMENT_NOT_CONFIGURED',
-  error: 'Razorpay test keys are not configured.'
+  error: 'Razorpay credentials are not configured.'
 });
 
 const noExplicitMode = getRazorpayConfig({
-  RAZORPAY_KEY_ID: valid.RAZORPAY_KEY_ID,
-  RAZORPAY_KEY_SECRET: valid.RAZORPAY_KEY_SECRET
+  RAZORPAY_KEY_ID: testConfig.RAZORPAY_KEY_ID,
+  RAZORPAY_KEY_SECRET: testConfig.RAZORPAY_KEY_SECRET
 });
 assert.equal(noExplicitMode.ok, false);
-assert.equal(noExplicitMode.code, 'PAYMENT_TEST_MODE_REQUIRED');
+assert.equal(noExplicitMode.code, 'PAYMENT_MODE_REQUIRED');
 
-const liveKeyBlocked = getRazorpayConfig({
-  ...valid,
+const mismatchedKey = getRazorpayConfig({
+  ...testConfig,
   RAZORPAY_KEY_ID: 'rzp_live_example123'
 });
-assert.equal(liveKeyBlocked.ok, false);
-assert.equal(liveKeyBlocked.code, 'PAYMENT_TEST_MODE_REQUIRED');
+assert.equal(mismatchedKey.ok, false);
+assert.equal(mismatchedKey.code, 'PAYMENT_MODE_KEY_MISMATCH');
 
-const liveModeBlocked = getRazorpayConfig({
-  ...valid,
-  RAZORPAY_MODE: 'live'
+const mismatchedLiveKey = getRazorpayConfig({
+  ...liveConfig,
+  RAZORPAY_KEY_ID: 'rzp_test_example123'
 });
-assert.equal(liveModeBlocked.ok, false);
-assert.equal(liveModeBlocked.code, 'PAYMENT_TEST_MODE_REQUIRED');
+assert.equal(mismatchedLiveKey.ok, false);
+assert.equal(mismatchedLiveKey.code, 'PAYMENT_MODE_KEY_MISMATCH');
 
-const accepted = getRazorpayConfig(valid);
-assert.equal(accepted.ok, true);
-assert.equal(accepted.keyId, valid.RAZORPAY_KEY_ID);
-assert.equal(accepted.keySecret, valid.RAZORPAY_KEY_SECRET);
+const acceptedTest = getRazorpayConfig(testConfig);
+assert.equal(acceptedTest.ok, true);
+assert.equal(acceptedTest.mode, 'test');
+assert.equal(acceptedTest.keyId, testConfig.RAZORPAY_KEY_ID);
+assert.equal(acceptedTest.keySecret, testConfig.RAZORPAY_KEY_SECRET);
 
-console.log('Razorpay test-mode gate tests passed.');
+const acceptedLive = getRazorpayConfig(liveConfig);
+assert.equal(acceptedLive.ok, true);
+assert.equal(acceptedLive.mode, 'live');
+assert.equal(acceptedLive.keyId, liveConfig.RAZORPAY_KEY_ID);
+assert.equal(acceptedLive.keySecret, liveConfig.RAZORPAY_KEY_SECRET);
+
+const trimmedCredentials = getRazorpayConfig({
+  RAZORPAY_MODE: ' LIVE ',
+  RAZORPAY_KEY_ID: ' rzp_live_example123 ',
+  RAZORPAY_KEY_SECRET: ' live-secret '
+});
+assert.equal(trimmedCredentials.ok, true);
+assert.equal(trimmedCredentials.keyId, 'rzp_live_example123');
+assert.equal(trimmedCredentials.keySecret, 'live-secret');
+
+console.log('Razorpay explicit-mode and key-prefix configuration tests passed.');
