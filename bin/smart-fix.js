@@ -33,7 +33,7 @@ function createSmartFixEngine(options = {}) {
     }
     for (const item of applied.values()) {
       for (const backup of item.backups) {
-        total += backup.content ? backup.content.length : 0;
+        total += backup.content ? Buffer.byteLength(backup.content, 'utf8') : 0;
       }
     }
     return total;
