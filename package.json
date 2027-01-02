@@ -36,6 +36,7 @@
   },
   "files": [
     "bin/siddhi.js",
+    "bin/credential-store.js",
     "bin/agent.js",
     "bin/ai-patch.js",
     "bin/project-diagnose.js",
