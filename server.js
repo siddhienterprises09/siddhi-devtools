@@ -2165,11 +2165,14 @@ async function initializeDatabase() {
 
   const adminEmail = (process.env.ADMIN_EMAIL || '').trim();
   if (adminEmail) {
+    // Never grant administrator privileges to an unverified account.
+    // This prevents an unverified registration matching ADMIN_EMAIL from
+    // becoming an administrator during a later application restart.
     const promoted = await dbPool.query(
-      "UPDATE users SET role='admin' WHERE lower(email)=lower($1)",
+      "UPDATE users SET role='admin' WHERE lower(email)=lower($1) AND email_verified = TRUE",
       [adminEmail]
     );
-    console.log('Admin account provisioning checked:', promoted.rowCount, 'matching account(s).');
+    console.log('Verified admin account provisioning checked:', promoted.rowCount, 'verified matching account(s).');
   } else {
     console.log('ADMIN_EMAIL not configured; no admin account promoted.');
   }
