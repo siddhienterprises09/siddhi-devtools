@@ -19,7 +19,18 @@ This is the DevMate source package with a Windows setup helper. It is not a sign
 Setup uses npm ci and installs dependencies in this DevMate folder only. It does not run as Administrator and does not modify other projects. The Windows launcher binds the local server to 127.0.0.1 so it is not exposed to other devices on your network. Hosted deployments retain their existing host binding.
 
 ## Local Agent project approval
-The Local Agent requires one explicitly approved project folder each time it starts. When the Local Agent window opens, enter the full absolute path to the project folder you intend to inspect. Only that exact folder is authorized for this session; selecting a different folder requires restarting the Local Agent and approving it. If you start `node bin/agent.js` manually, set `DEVMATE_ALLOWED_PROJECT_ROOTS` to an absolute path first. The agent refuses to start when no valid project root is configured.
+
+The Local Agent binds to `127.0.0.1` and requires an explicitly approved project folder before it starts.
+
+1. Start DevMate with `start-devmate.cmd`.
+2. At the prompt, enter the full absolute path of the one project folder you want the Local Agent to access, for example `C:\Users\You\Projects\my-app`.
+3. The launcher passes this value as `DEVMATE_ALLOWED_PROJECT_ROOTS` to the Local Agent.
+4. If the path is blank, invalid, missing, or not a directory, the Local Agent refuses to start. The DevMate dashboard itself can still run.
+5. To approve a different project folder, stop the Local Agent window and restart the launcher; approve the new exact folder when prompted.
+
+If you start `node bin/agent.js` manually, set `DEVMATE_ALLOWED_PROJECT_ROOTS` in that same Command Prompt before launching it. On Windows this variable uses semicolon-separated absolute paths; the standard launcher prompts for one folder. The agent canonicalizes the selected folder and rejects paths that do not exactly match an approved root.
+
+Approval is local to the computer and is not sent as a list of allowed folders to the hosted service. Do not approve a folder containing files you do not want DevMate to inspect. The agent's scanner is limited to supported project metadata and Smart Fix still requires explicit preview/approval steps.
 
 ## Access key
 On first start, DevMate creates .devmate-access-key in its own folder. Keep the key private. If the dashboard asks for it, open a second Command Prompt in the DevMate folder and run:
