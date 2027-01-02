@@ -144,7 +144,7 @@ async function checkAdminPaymentReconciliationRoute() {
   const { child, baseUrl } = await startServer();
   const request = (token, route, method = 'GET') => fetch(baseUrl + route, {
     method,
-    headers: { Cookie: 'devmate_session=' + token }
+    headers: { Cookie: 'devmate_session=' + token, 'X-DevMate-Key': accessKey }
   });
   try {
     assert.equal((await request('f'.repeat(64), '/api/admin/payment-reconciliation')).status, 401);
