@@ -33,8 +33,11 @@ function saveCliToken(token, filePath, options = {}) {
     return filePath;
   } catch (error) {
     if (tempCreated) {
-      try { fsImpl.unlinkSync(tempPath); }
-      catch (cleanupError) { throw new Error('Credential permissions could not be secured and temporary-file cleanup failed. Manually delete ' + tempPath + '. Original error: ' + error.message + '. Cleanup error: ' + cleanupError.message); }
+      try {
+        if (fsImpl.existsSync(tempPath)) fsImpl.unlinkSync(tempPath);
+      } catch (cleanupError) {
+        throw new Error('Credential permissions could not be secured and temporary-file cleanup failed. Check and manually delete ' + tempPath + ' if it exists. Original error: ' + error.message + '. Cleanup error: ' + cleanupError.message);
+      }
     }
     throw new Error('Could not securely save CLI credentials; the previous credential file was left untouched. ' + error.message);
   }
