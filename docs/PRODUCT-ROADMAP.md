@@ -41,9 +41,17 @@ These are source-code and CI observations, not a claim that every hosted feature
 
 ### 4. Plans and monetization
 
-The repository contains Free/Pro subscription and payment flows. The current Pro order service is configured for ₹499 INR for 30 days. Checkout remains deliberately gated: the hosted checkout route requires explicit Razorpay test mode and a test key ID.
+The repository contains Free/Pro subscription and payment flows. The current Pro order service is configured for ₹499 INR for 30 days.
 
-The webhook implementation now:
+Razorpay runtime configuration now supports explicit test and live modes:
+- `RAZORPAY_MODE=test` requires an `rzp_test_` key ID.
+- `RAZORPAY_MODE=live` requires an `rzp_live_` key ID and the separate `RAZORPAY_LIVE_PAYMENTS_ENABLED=true` opt-in.
+- Missing mode, mismatched key prefixes or missing live opt-in fail closed.
+- Credentials remain environment-only; never commit key IDs' paired secrets, webhook secrets or other credentials.
+
+The extra live opt-in is a deliberate production safety gate. Adding code support does not verify the credential pair, configure the hosted environment, or authorize customer-facing live checkout.
+
+The webhook implementation:
 - Verifies the HMAC-SHA256 signature against the exact raw request body.
 - Processes only the `payment.captured` event for subscription activation.
 - Matches the pending order/payment against the expected ₹499 INR amount.
@@ -51,14 +59,16 @@ The webhook implementation now:
 - Has PostgreSQL-backed route integration coverage in GitHub Actions.
 
 **Still required before offering paid subscriptions to customers:**
-- Deploy the merged code to the hosted service.
-- Configure the Razorpay sandbox webhook securely outside the repository.
-- Complete end-to-end sandbox checks for successful, invalid-signature, duplicate and failed payment events.
+- Review and merge the live-mode code after CI and independent review.
+- Configure the hosted environment and Razorpay webhook securely outside the repository.
+- Confirm the Razorpay key ID and secret are a matching pair; a prior authorized authentication check returned HTTP 401, so live API authentication remains unverified.
+- Complete end-to-end payment and webhook checks, including successful capture, invalid signature, duplicate delivery, failed payment and recovery.
 - Verify customer-facing subscription status, expiry, cancellation, refund and support handling.
 - Review privacy, terms, support and refund information.
 - Confirm production monitoring and recovery procedures.
+- Obtain explicit approval before enabling live checkout or deploying production changes.
 
-Passing repository CI does not prove that the hosted service is deployed or that Razorpay sandbox checkout works end to end. Do not advertise Pro checkout as available or enable live payments until the release gates above are satisfied and explicitly approved.
+Passing repository CI does not prove that the hosted service is deployed or that Razorpay live checkout works end to end. Keep live checkout disabled until the release gates above are satisfied and explicitly approved.
 
 ### 5. GitHub integration
 
@@ -73,4 +83,5 @@ Start with least-privilege read-only repository access. Add write permissions on
 - No existing customer data or production configuration is changed by a code-only release.
 - User-facing feature claims match verified behavior.
 - Payment sandbox behavior is verified end to end before paid checkout is offered.
+- Live payment credentials and webhook delivery are verified before live checkout is enabled.
 - Production deployment and package publication happen only as separate, explicitly approved release actions.
