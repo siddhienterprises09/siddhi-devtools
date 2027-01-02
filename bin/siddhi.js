@@ -146,12 +146,46 @@ function promptForToken() {
   });
 }
 
+function validatedApiBase() {
+  const configured = process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com';
+  let url;
+  try { url = new URL(configured); }
+  catch { throw new Error('DEVMATE_API_URL must be a valid absolute URL.'); }
+
+  if (url.username || url.password || url.search || url.hash ||
+      (url.pathname !== '/' && url.pathname !== '')) {
+    throw new Error('DEVMATE_API_URL must contain only an origin (no credentials, path, query or fragment).');
+  }
+
+  const host = url.hostname.toLowerCase();
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const allowedHosts = new Set([
+    'devmate-siddhi.onrender.com',
+    ...(process.env.DEVMATE_API_ALLOWED_HOSTS || '')
+      .split(',').map(value => value.trim().toLowerCase()).filter(Boolean)
+  ]);
+
+  if (url.protocol !== 'https:') {
+    if (!(url.protocol === 'http:' && loopback &&
+          process.env.DEVMATE_ALLOW_INSECURE_LOCAL_API === '1')) {
+      throw new Error('DevMate CLI authentication requires HTTPS. HTTP is allowed only for explicitly enabled loopback development.');
+    }
+  } else if (!loopback && !allowedHosts.has(host)) {
+    throw new Error('DEVMATE_API_URL host is not approved. Add an exact staging hostname to DEVMATE_API_ALLOWED_HOSTS if required.');
+  }
+  return url.origin;
+}
+
 async function cliAccount(action, token) {
-  const base = (process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com').replace(/\/$/, '');
+  if (typeof token !== 'string' || !/^sdv_[a-f0-9]{64}$/i.test(token)) {
+    throw new Error('Invalid DevMate CLI token format.');
+  }
+  const base = validatedApiBase();
   const headers = { Authorization: 'Bearer ' + token };
   const response = await fetch(base + (action === 'logout' ? '/api/cli/revoke' : '/api/cli/me'), {
     method: action === 'logout' ? 'POST' : 'GET',
-    headers
+    headers,
+    redirect: 'error'
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success) {
