@@ -3,37 +3,49 @@
 const assert = require('node:assert/strict');
 const { buildDatabasePoolConfig } = require('../database/pool-config');
 
-const base = {
-  DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate?sslmode=require',
-  NODE_ENV: 'production',
-  RENDER: 'true'
+const productionBase = {
+  DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate',
+  NODE_ENV: 'production'
 };
 
-const renderInternal = buildDatabasePoolConfig(base);
-assert.equal(renderInternal.ssl.rejectUnauthorized, false);
-assert.equal(new URL(renderInternal.connectionString).searchParams.has('sslmode'), false);
-assert.equal(renderInternal.max, 5);
+const strictDefault = buildDatabasePoolConfig(productionBase);
+assert.equal(strictDefault.ssl.rejectUnauthorized, true);
+assert.equal(new URL(strictDefault.connectionString).searchParams.has('sslmode'), false);
+assert.equal(strictDefault.max, 5);
+
+const renderDefault = buildDatabasePoolConfig({
+  ...productionBase,
+  RENDER: 'true'
+});
+assert.equal(renderDefault.ssl.rejectUnauthorized, true);
 
 const strictTls = buildDatabasePoolConfig({
-  DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate',
-  NODE_ENV: 'production',
+  ...productionBase,
   PGSSLMODE: 'verify-full'
 });
 assert.equal(strictTls.ssl.rejectUnauthorized, true);
 
-const renderDefault = buildDatabasePoolConfig({
-  DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate',
-  NODE_ENV: 'production',
-  RENDER: 'true'
-});
-assert.equal(renderDefault.ssl.rejectUnauthorized, false);
-
 assert.throws(
-  () => buildDatabasePoolConfig({ ...base, PGSSLMODE: 'disable' }),
+  () => buildDatabasePoolConfig({
+    ...productionBase,
+    PGSSLMODE: 'require'
+  }),
+  /require PGSSLMODE=verify-full/
+);
+assert.throws(
+  () => buildDatabasePoolConfig({
+    ...productionBase,
+    RENDER: 'true',
+    DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate?sslmode=require'
+  }),
+  /require PGSSLMODE=verify-full/
+);
+assert.throws(
+  () => buildDatabasePoolConfig({ ...productionBase, PGSSLMODE: 'disable' }),
   /not permitted in production/
 );
 assert.throws(
-  () => buildDatabasePoolConfig({ ...base, PGSSLMODE: 'prefer' }),
+  () => buildDatabasePoolConfig({ ...productionBase, PGSSLMODE: 'prefer' }),
   /Unsupported or insecure PGSSLMODE/
 );
 assert.equal(buildDatabasePoolConfig({}), null);
@@ -45,4 +57,11 @@ const localPlaintext = buildDatabasePoolConfig({
 });
 assert.equal(localPlaintext.ssl, false);
 
-console.log('PASS: Render uses encrypted TLS for managed PostgreSQL internal connections; strict certificate verification remains available and production plaintext is blocked.');
+const localRequire = buildDatabasePoolConfig({
+  DATABASE_URL: 'postgres://localhost/devmate',
+  PGSSLMODE: 'require',
+  NODE_ENV: 'development'
+});
+assert.equal(localRequire.ssl.rejectUnauthorized, false);
+
+console.log('PASS: production defaults to PostgreSQL certificate and hostname validation; weaker TLS modes are rejected; development compatibility is preserved.');
