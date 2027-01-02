@@ -303,7 +303,7 @@ function createSmartFixEngine(options = {}) {
     };
   }
 
-  function atomicWrite(target, content) {
+  function atomicWrite(target, content, mode = null) {
     const directory = path.dirname(target);
 
     const temp = path.join(
@@ -312,7 +312,8 @@ function createSmartFixEngine(options = {}) {
     );
 
     try {
-      fs.writeFileSync(temp, content, { flag: 'wx' });
+      fs.writeFileSync(temp, content, { flag: 'wx', ...(process.platform !== 'win32' && Number.isInteger(mode) ? { mode } : {}) });
+      if (process.platform !== 'win32' && Number.isInteger(mode)) fs.chmodSync(temp, mode & 0o7777);
       fs.renameSync(temp, target);
     } catch (error) {
       try {
@@ -387,6 +388,7 @@ function createSmartFixEngine(options = {}) {
         }
 
         const original = exists ? fs.readFileSync(target) : null;
+        const originalMode = exists ? fs.lstatSync(target).mode : null;
 
         if (
           (original ? hash(original) : null) !== file.beforeHash
@@ -397,6 +399,7 @@ function createSmartFixEngine(options = {}) {
         backups.push({
           path: file.path,
           content: original,
+          mode: originalMode,
           appliedHash: file.afterHash
         });
 
@@ -440,7 +443,7 @@ function createSmartFixEngine(options = {}) {
               fs.unlinkSync(target);
             }
           } else {
-            atomicWrite(target, backup.content);
+            atomicWrite(target, backup.content, backup.mode);
           }
         } catch (_) {
           restorationErrors++;
@@ -534,7 +537,7 @@ function createSmartFixEngine(options = {}) {
       if (backup.content === null) {
         fs.unlinkSync(target);
       } else {
-        atomicWrite(target, backup.content);
+        atomicWrite(target, backup.content, backup.mode);
       }
 
       const restoredStat = lstatOrNull(target);
