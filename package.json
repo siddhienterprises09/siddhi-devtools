@@ -3,7 +3,6 @@
   "version": "1.5.2",
   "description": "DevMate - Developer Problem Resolution Platform by Siddhi Enterprises",
   "main": "bin/siddhi.js",
-    "bin/credential-store.js",
   "bin": {
     "siddhi": "bin/siddhi.js"
   },
@@ -37,6 +36,7 @@
   },
   "files": [
     "bin/siddhi.js",
+    "bin/credential-store.js",
     "bin/agent.js",
     "bin/ai-patch.js",
     "bin/project-diagnose.js",
