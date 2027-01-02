@@ -17,6 +17,7 @@ function resolveApiBase(env = process.env) {
   }
 
   if (url.username || url.password) throw new Error('DevMate API URL must not contain credentials.');
+  if (url.port && !LOOPBACK_HOSTS.has(url.hostname.toLowerCase().replace(/^\\[|\\]$/g, ''))) throw new Error('Custom ports are permitted only for local development endpoints.');
   if (url.search || url.hash) throw new Error('DevMate API URL must not contain a query string or fragment.');
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -29,6 +30,10 @@ function resolveApiBase(env = process.env) {
     }
   } else if (url.protocol !== 'https:') {
     throw new Error('DevMate API URL must use HTTPS.');
+  }
+
+  if (isProduction && hostname !== DEFAULT_API_HOST) {
+    throw new Error('Production CLI authentication is restricted to the official DevMate API host.');
   }
 
   if (!isLoopback && hostname !== DEFAULT_API_HOST) {
