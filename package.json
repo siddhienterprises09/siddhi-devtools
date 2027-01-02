@@ -1,6 +1,6 @@
 {
   "name": "siddhi-devtools",
-  "version": "1.5.2",
+  "version": "1.8.6",
   "description": "DevMate - Developer Problem Resolution Platform by Siddhi Enterprises",
   "main": "bin/siddhi.js",
   "bin": {
