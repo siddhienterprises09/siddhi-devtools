@@ -1129,7 +1129,7 @@ const server = http.createServer(async (req, res) => {
       if (a.length !== b.length || !crypto.timingSafeEqual(a,b))
         return send(res,400,{success:false,error:'Signature verification failed.'});
 
-      if (payment.status !== 'verified' && !isCurrentProPrice(payment)) {
+      if (!isCurrentProPrice(payment)) {
         return send(res,409,{
           success:false,
           code:'PAYMENT_ORDER_PRICE_CHANGED',
@@ -1178,7 +1178,7 @@ const server = http.createServer(async (req, res) => {
         const current = locked.rows[0];
 
         if (!current) throw new Error('Payment record not found.');
-        if (current.status === 'pending' && !isCurrentProPrice(current)) {
+        if (!isCurrentProPrice(current)) {
           await client.query('ROLLBACK');
           return send(res,409,{
             success:false,
