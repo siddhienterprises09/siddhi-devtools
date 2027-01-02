@@ -17,10 +17,10 @@ function resolveApiBase(env = process.env) {
   }
 
   if (url.username || url.password) throw new Error('DevMate API URL must not contain credentials.');
-  if (url.port && !LOOPBACK_HOSTS.has(url.hostname.toLowerCase().replace(/^\\[|\\]$/g, ''))) throw new Error('Custom ports are permitted only for local development endpoints.');
   if (url.search || url.hash) throw new Error('DevMate API URL must not contain a query string or fragment.');
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (url.port && !LOOPBACK_HOSTS.has(hostname)) throw new Error('Custom ports are permitted only for local development endpoints.');
   const isLoopback = LOOPBACK_HOSTS.has(hostname);
   const isProduction = String(env.NODE_ENV || '').toLowerCase() === 'production';
 
