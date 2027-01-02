@@ -27,8 +27,16 @@ echo Dashboard: http://localhost:%PORT%
 echo Keep this window open while using DevMate.
 echo Press Ctrl+C to stop the local server.
 start "" cmd /c "timeout /t 4 /nobreak >nul ^& start http://localhost:%PORT%"
-rem Start the authenticated Local Agent in a separate window for local project workflows.
-start "DevMate Local Agent" /D "%~dp0" cmd /k "timeout /t 3 /nobreak >nul ^& node bin\agent.js"
+rem Require the user to explicitly approve one project root for this Local Agent session.
+set "DEVMATE_ALLOWED_PROJECT_ROOTS="
+set /p "DEVMATE_ALLOWED_PROJECT_ROOTS=Enter the full path of the one project folder DevMate may access: "
+set "DEVMATE_ALLOWED_PROJECT_ROOTS=%DEVMATE_ALLOWED_PROJECT_ROOTS%"
+if not defined DEVMATE_ALLOWED_PROJECT_ROOTS (
+  echo Local Agent not started: an approved project folder is required.
+) else (
+  rem Start the authenticated Local Agent in a separate window.
+  start "DevMate Local Agent" /D "%~dp0" cmd /k "timeout /t 3 /nobreak >nul ^& node bin\agent.js"
+)
 set HOST=127.0.0.1
 node server.js
 popd
