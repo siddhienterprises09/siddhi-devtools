@@ -1032,7 +1032,7 @@ const server = http.createServer(async (req, res) => {
     if (!validOrigin) return send(res,403,{success:false,error:'Request origin could not be verified.'});
     if (req.headers['content-type']?.split(';')[0] !== 'application/json')
       return send(res,415,{success:false,error:'Use application/json.'});
-    if (!rateLimit(req,res)) return;
+    if (!(await rateLimit(req,res))) return;
 
     const paymentUser = await auth.currentUser(dbPool,req);
     if (!paymentUser) return send(res,401,{
@@ -1303,7 +1303,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 415, { success: false, error: 'Use application/json.' });
       }
 
-      if (!rateLimit(req, res)) return;
+      if (!(await rateLimit(req, res))) return;
 
       const raw = await readBody(req, res);
       if (raw === null) return;
@@ -1588,7 +1588,7 @@ if (req.method === 'GET' && url.pathname === '/index.html') {
     req.method === 'POST' &&
     (url.pathname === '/api/diagnose' || url.pathname === '/api/scan' || url.pathname === '/api/local-diagnose' || url.pathname === '/api/local-ai-test' || url.pathname.startsWith('/api/smart-fix/'))
   ) {
-    if (!rateLimit(req, res)) return;
+    if (!(await rateLimit(req, res))) return;
 
     if (!String(req.headers['content-type'] || '').includes('application/json')) {
       return send(res, 415, {
