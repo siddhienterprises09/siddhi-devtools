@@ -10,22 +10,51 @@ function getRazorpayConfig(env = process.env) {
       ok: false,
       status: 503,
       code: 'PAYMENT_NOT_CONFIGURED',
-      error: 'Razorpay test keys are not configured.'
+      error: 'Razorpay payment credentials are not configured.'
     };
   }
 
-  // Never allow the hosted checkout route to use live credentials.
-  // Test mode must be explicit, and the key ID must be a Razorpay test key.
-  if (mode !== 'test' || !/^rzp_test_[A-Za-z0-9]+$/.test(keyId)) {
+  if (mode !== 'test' && mode !== 'live') {
     return {
       ok: false,
       status: 503,
-      code: 'PAYMENT_TEST_MODE_REQUIRED',
-      error: 'Payments are disabled until Razorpay test mode is explicitly configured.'
+      code: 'PAYMENT_MODE_REQUIRED',
+      error: 'Payments are disabled until Razorpay test or live mode is explicitly configured.'
     };
   }
 
-  return { ok: true, keyId, keySecret };
+  if (mode === 'test' && !/^rzp_test_[A-Za-z0-9]+$/.test(keyId)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'PAYMENT_TEST_KEY_REQUIRED',
+      error: 'Test mode requires a Razorpay test key ID.'
+    };
+  }
+
+  if (mode === 'live') {
+    if (!/^rzp_live_[A-Za-z0-9]+$/.test(keyId)) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'PAYMENT_LIVE_KEY_REQUIRED',
+        error: 'Live mode requires a Razorpay live key ID.'
+      };
+    }
+
+    // A second explicit opt-in prevents live checkout from being enabled
+    // merely by changing or copying the payment credentials.
+    if (String(env.RAZORPAY_LIVE_PAYMENTS_ENABLED || '').trim().toLowerCase() !== 'true') {
+      return {
+        ok: false,
+        status: 503,
+        code: 'PAYMENT_LIVE_MODE_NOT_ENABLED',
+        error: 'Live payments remain disabled until the explicit live-payment switch is enabled.'
+      };
+    }
+  }
+
+  return { ok: true, keyId, keySecret, mode };
 }
 
 module.exports = { getRazorpayConfig };
