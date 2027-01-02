@@ -30,7 +30,7 @@ assert.throws(
     ...productionBase,
     PGSSLMODE: 'require'
   }),
-  /require PGSSLMODE=verify-full/
+  /Production PostgreSQL requires PGSSLMODE=verify-full/
 );
 assert.throws(
   () => buildDatabasePoolConfig({
@@ -38,7 +38,34 @@ assert.throws(
     RENDER: 'true',
     DATABASE_URL: 'postgres://devmate:secret@db.example.test:5432/devmate?sslmode=require'
   }),
-  /require PGSSLMODE=verify-full/
+  /PGTLS_ALLOW_UNVERIFIED_INTERNAL=true/
+);
+
+const renderInternalTls = buildDatabasePoolConfig({
+  ...productionBase,
+  RENDER: 'true',
+  PGSSLMODE: 'require',
+  PGTLS_ALLOW_UNVERIFIED_INTERNAL: 'true'
+});
+assert.equal(renderInternalTls.ssl.rejectUnauthorized, false);
+assert.equal(new URL(renderInternalTls.connectionString).searchParams.has('sslmode'), false);
+
+assert.throws(
+  () => buildDatabasePoolConfig({
+    ...productionBase,
+    RENDER: 'true',
+    PGSSLMODE: 'verify-full',
+    PGTLS_ALLOW_UNVERIFIED_INTERNAL: 'true'
+  }),
+  /valid only with PGSSLMODE=require/
+);
+assert.throws(
+  () => buildDatabasePoolConfig({
+    ...productionBase,
+    PGSSLMODE: 'require',
+    PGTLS_ALLOW_UNVERIFIED_INTERNAL: 'true'
+  }),
+  /Production PostgreSQL requires PGSSLMODE=verify-full/
 );
 assert.throws(
   () => buildDatabasePoolConfig({ ...productionBase, PGSSLMODE: 'disable' }),
@@ -64,4 +91,4 @@ const localRequire = buildDatabasePoolConfig({
 });
 assert.equal(localRequire.ssl.rejectUnauthorized, false);
 
-console.log('PASS: production defaults to PostgreSQL certificate and hostname validation; weaker TLS modes are rejected; development compatibility is preserved.');
+console.log('PASS: production TLS defaults to full verification; same-region Render internal TLS requires explicit opt-in; weaker settings remain blocked elsewhere.');
