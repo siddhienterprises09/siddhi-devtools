@@ -134,7 +134,7 @@ async function run() {
       "SELECT source_payment_id FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
       [userId]
     );
-    assert.equal(Number(linkedSubscription.rows[0].source_payment_id), Number(paymentRecord.rows[0].id));
+    assert.equal(Number(linkedSubscription.rows[0].source_payment_id), Number(inserted.rows[0].id));
 
     const malformed = '{not-json';
     const malformedResponse = await postWebhook(malformed, sign(malformed));
