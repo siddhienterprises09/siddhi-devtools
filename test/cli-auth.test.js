@@ -102,6 +102,18 @@ async function run() {
     });
     assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: validToken });
     console.log('PASS: Successful Windows ACL hardening preserves the credential file');
+
+    const collisionPath = credentialFile + '.tmp-' + 'b'.repeat(32);
+    fs.writeFileSync(collisionPath, 'do not delete');
+    assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
+      platform: 'win32',
+      identity: 'TEST\\\\user',
+      randomBytes: () => Buffer.from('b'.repeat(16)),
+      spawnSync: () => ({ status: 0, stdout: '' })
+    }), /EEXIST/);
+    assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'do not delete');
+    fs.unlinkSync(collisionPath);
+    console.log('PASS: Exclusive-create collision never deletes a pre-existing temporary path');
   } finally {
     fs.rmSync(tempHome, { recursive: true, force: true });
   }
