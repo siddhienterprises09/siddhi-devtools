@@ -91,7 +91,7 @@ async function run() {
     assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
       platform: 'win32', identity: 'TEST\\user',
       spawnSync: () => ({ status: null, error: new Error('spawn icacls ENOENT') })
-    }), /newly written file was removed/);
+    }), /previous credential file was left untouched/);
     assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: 'previous-valid-token' });
     assert.deepEqual(fs.readdirSync(tempHome), ['credentials.json']);
     console.log('PASS: icacls spawn failure removes temporary file and preserves prior credentials');
