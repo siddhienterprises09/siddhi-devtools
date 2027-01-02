@@ -37,6 +37,7 @@
   "files": [
     "bin/siddhi.js",
     "bin/agent.js",
+    "bin/local-agent-limits.js",
     "bin/ai-patch.js",
     "bin/project-diagnose.js",
     "bin/smart-fix.js",
