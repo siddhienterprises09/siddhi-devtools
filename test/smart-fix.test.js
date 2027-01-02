@@ -134,6 +134,22 @@ try {
   ownership.rollback(ownedApply.transactionId, 'user-a');
   assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
 
+  // Existing POSIX permission bits survive atomic apply and rollback.
+  if (process.platform !== 'win32') {
+    const privateTarget = path.join(root, 'private-mode.txt');
+    fs.writeFileSync(privateTarget, 'Private original\\n', { mode: 0o600 });
+    fs.chmodSync(privateTarget, 0o600);
+    const privatePreview = engine.preview(root, [
+      { path: 'private-mode.txt', content: 'Private updated\\n' }
+    ]);
+    engine.approve(privatePreview.previewId);
+    const privateApplied = engine.apply(privatePreview.previewId);
+    assert.equal(fs.statSync(privateTarget).mode & 0o777, 0o600);
+    engine.rollback(privateApplied.transactionId);
+    assert.equal(fs.statSync(privateTarget).mode & 0o777, 0o600);
+    assert.equal(fs.readFileSync(privateTarget, 'utf8'), 'Private original\\n');
+  }
+
   // Reject traversal and absolute paths before any write.
   assert.throws(
     () => engine.preview(root, [{ path: '../outside.txt', content: 'unsafe' }]),
