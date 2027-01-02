@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { createSmartFixEngine } = require('./smart-fix');
 const { applyAiPatches } = require('./ai-patch');
 const { normalizeProjectRelativePath } = require('./path-normalization');
+const { resolveApprovedProjectRoot } = require('./agent-project-scope');
 
 const HOST = '127.0.0.1';
 const PORT = 4177;
@@ -82,7 +83,7 @@ function getProject(projectPath) {
     throw new Error('Enter a valid absolute project path.');
   }
 
-  const root = fs.realpathSync(projectPath);
+  const root = resolveApprovedProjectRoot(projectPath);
 
   if (!fs.statSync(root).isDirectory()) {
     throw new Error('Project path is not a directory.');
@@ -122,7 +123,7 @@ function diagnoseProject(projectPath) {
     throw new Error('Provide a valid absolute project folder path.');
   }
 
-  const root = fs.realpathSync(projectPath);
+  const root = resolveApprovedProjectRoot(projectPath);
 
   if (!fs.statSync(root).isDirectory()) {
     throw new Error('Project path is not a directory.');
@@ -725,7 +726,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'Enter a valid relative file path.' }, origin);
       }
 
-      const root = fs.realpathSync(body.projectPath);
+      const root = resolveApprovedProjectRoot(body.projectPath);
       if (!fs.statSync(root).isDirectory()) {
         return send(res, 400, { error: 'Project path is not a directory.' }, origin);
       }
@@ -833,7 +834,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'Provide a diagnosis of up to 20000 characters.' }, origin);
       }
 
-      const root = fs.realpathSync(body.projectPath);
+      const root = resolveApprovedProjectRoot(body.projectPath);
       if (!fs.statSync(root).isDirectory()) {
         return send(res, 400, { error: 'Project path is not a directory.' }, origin);
       }
@@ -951,7 +952,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'Enter a valid project-relative file path.' }, origin);
       }
 
-      const root = fs.realpathSync(body.projectPath);
+      const root = resolveApprovedProjectRoot(body.projectPath);
       if (!fs.statSync(root).isDirectory()) {
         return send(res, 400, { error: 'Project path is not a directory.' }, origin);
       }
@@ -989,7 +990,7 @@ const server = http.createServer(async (req, res) => {
     // Smart Fix Engine v1: multi-file preview, approval, apply and rollback.
     // These routes are separate from the legacy single-file /api/preview flow.
     if (req.url === '/api/smart-fix/preview') {
-      const result = smartFix.preview(body.projectPath, body.changes);
+      const result = smartFix.preview(resolveApprovedProjectRoot(body.projectPath), body.changes);
       return send(res, 200, result, origin);
     }
 
