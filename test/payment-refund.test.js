@@ -14,10 +14,11 @@ function makePool() {
           if (sql.includes('FROM payments')) return { rowCount: 1, rows: [{ id: state.paymentId, user_id: 12, amount_paise: state.amount, status: state.paymentStatus }] };
           if (sql.includes('INSERT INTO payment_refunds')) {
             if (state.refunds.has(params[1])) return { rowCount: 0, rows: [] };
-            state.refunds.set(params[1], params[2]);
+            state.refunds.set(params[1], { paymentId: state.paymentId, amount: params[2] });
             return { rowCount: 1, rows: [] };
           }
-          if (sql.includes('SUM(amount_paise)')) return { rowCount: 1, rows: [{ refunded_paise: [...state.refunds.values()].reduce((sum, value) => sum + value, 0) }] };
+          if (sql.includes('FROM payment_refunds WHERE provider_refund_id')) { const prior = state.refunds.get(params[0]); return { rowCount: prior ? 1 : 0, rows: prior ? [{ payment_id: prior.paymentId, amount_paise: prior.amount }] : [] }; }
+          if (sql.includes('SUM(amount_paise)')) return { rowCount: 1, rows: [{ refunded_paise: [...state.refunds.values()].reduce((sum, value) => sum + value.amount, 0) }] };
           if (sql.includes("UPDATE payments SET status='refunded'")) { state.paymentStatus = 'refunded'; return { rowCount: 1, rows: [] }; }
           if (sql.includes("UPDATE subscriptions")) { state.subscriptionCancelled = true; return { rowCount: 1, rows: [] }; }
           throw new Error('Unexpected SQL: ' + sql);
