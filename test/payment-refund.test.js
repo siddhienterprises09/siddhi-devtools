@@ -1,0 +1,46 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { processProcessedRefundWebhook } = require('../payments/refund-service');
+
+function makePool() {
+  const state = { paymentStatus: 'verified', paymentId: 7, amount: 49900, refunds: new Set(), subscriptionCancelled: false };
+  return {
+    state,
+    async connect() {
+      return {
+        async query(sql, params = []) {
+          if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return { rowCount: 0, rows: [] };
+          if (sql.includes('FROM payments')) return { rowCount: 1, rows: [{ id: state.paymentId, user_id: 12, amount_paise: state.amount, status: state.paymentStatus }] };
+          if (sql.includes('INSERT INTO payment_refunds')) {
+            if (state.refunds.has(params[1])) return { rowCount: 0, rows: [] };
+            state.refunds.add(params[1]);
+            return { rowCount: 1, rows: [] };
+          }
+          if (sql.includes('SUM(amount_paise)')) return { rowCount: 1, rows: [{ refunded_paise: state.refunds.size * 24950 }] };
+          if (sql.includes("UPDATE payments SET status='refunded'")) { state.paymentStatus = 'refunded'; return { rowCount: 1, rows: [] }; }
+          if (sql.includes("UPDATE subscriptions")) { state.subscriptionCancelled = true; return { rowCount: 1, rows: [] }; }
+          throw new Error('Unexpected SQL: ' + sql);
+        },
+        release() {}
+      };
+    }
+  };
+}
+
+async function run() {
+  const pool = makePool();
+  const event = { event: 'refund.processed', payload: { refund: { entity: {
+    id: 'rfnd_123abc', payment_id: 'pay_123abc', amount: 49900, status: 'processed'
+  } } } };
+  const result = await processProcessedRefundWebhook({ pool, event });
+  assert.equal(result.fullyRefunded, true);
+  assert.equal(pool.state.paymentStatus, 'refunded');
+  assert.equal(pool.state.subscriptionCancelled, true);
+  const duplicate = await processProcessedRefundWebhook({ pool, event });
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(pool.state.refunds.size, 1);
+  console.log('PASS: processed full refunds revoke the linked Pro entitlement and duplicate events are idempotent.');
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1; });
