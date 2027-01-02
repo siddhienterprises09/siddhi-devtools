@@ -16,6 +16,7 @@ const { hasActiveProSubscription, findActiveProSubscription } = require('./secur
 const auth = require('./auth');
 const { createPaymentOrder, recoverPaymentOrder, isCurrentProPrice } = require('./payments/order-service');
 const { getRazorpayConfig } = require('./payments/runtime-config');
+const { processProcessedRefundWebhook } = require('./payments/refund-service');
 const dbPoolConfig = buildDatabasePoolConfig(process.env);
 const dbPool = dbPoolConfig ? new Pool(dbPoolConfig) : null;
 const { applyAiPatches, checkUndefinedIdentifiers } = require('./bin/ai-patch');
@@ -1007,7 +1008,9 @@ const server = http.createServer(async (req, res) => {
     catch { return send(res,400,{success:false,error:'Invalid webhook JSON.'}); }
 
     try {
-      const result = await activateCapturedPaymentFromWebhook({pool:dbPool,event});
+      const result = event?.event === 'refund.processed'
+        ? await processProcessedRefundWebhook({pool:dbPool,event})
+        : await activateCapturedPaymentFromWebhook({pool:dbPool,event});
       return send(res,200,{success:true,...result});
     } catch (error) {
       console.error('Razorpay webhook processing failed:', error && error.message ? error.message : 'Unknown error');
@@ -1205,9 +1208,9 @@ const server = http.createServer(async (req, res) => {
         if (updated.rowCount !== 1) throw new Error('Payment update failed.');
 
         await client.query(
-          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at)
-           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days' FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
-          [paymentUser.id]
+          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at,source_payment_id)
+           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days',$2 FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
+          [paymentUser.id,payment.id]
         );
         await client.query('COMMIT');
       } catch (error) {
