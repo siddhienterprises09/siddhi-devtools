@@ -204,6 +204,9 @@ async function run() {
   const verificationClient = {
     async query(sql, values = []) {
       verificationQueries.push({ sql, values });
+      if (sql.includes('SELECT user_id FROM email_verification_tokens')) {
+        return { rows: [{ user_id: '41' }] };
+      }
       if (sql.includes('SELECT id, user_id FROM email_verification_tokens')) {
         return { rows: [{ id: '9', user_id: '41' }] };
       }
@@ -248,7 +251,7 @@ async function run() {
   );
   assert.equal(expired.status, 400);
   assert.ok(expiredQueries.some(item =>
-    item.sql.includes('expires_at > NOW()')
+    item.sql.includes('expires_at > clock_timestamp()')
   ));
   assert.ok(expiredQueries.some(item => item.sql === 'ROLLBACK'));
   console.log('PASS: Expired or unknown verification tokens are rejected and rolled back');
@@ -285,6 +288,46 @@ async function run() {
   assert.equal(unknownResend.status, 200);
   assert.match(unknownResend.message, /If verification is required/);
   console.log('PASS: Resend response does not disclose whether an account exists');
+
+  const recentResendQueries = [];
+  const recentResendClient = {
+    async query(sql, values = []) {
+      recentResendQueries.push({ sql, values });
+      if (sql.includes('SELECT id FROM email_verification_tokens')) return { rows: [{ id: '77' }] };
+      return { rows: [] };
+    },
+    release() {}
+  };
+  const recentResend = await auth.resendVerification({
+    async query() {
+      return { rows: [{ id: '41', email: 'tester@example.com', email_verified: false, verification_required: true }] };
+    },
+    async connect() { return recentResendClient; }
+  }, 'tester@example.com');
+  assert.equal(recentResend.status, 200);
+  assert.ok(recentResendQueries.some(item => item.sql.includes("created_at > clock_timestamp() - INTERVAL '60 seconds'")));
+  assert.ok(recentResendQueries.some(item => item.sql === 'ROLLBACK'));
+  assert.ok(!recentResendQueries.some(item => item.sql.includes('INSERT INTO email_verification_tokens')));
+  console.log('PASS: Verification resend enforces a transactional 60-second per-account cooldown');
+
+  const availableResendQueries = [];
+  const availableResendClient = {
+    async query(sql, values = []) { availableResendQueries.push({ sql, values }); return { rows: [] }; },
+    release() {}
+  };
+  const availableResend = await auth.resendVerification({
+    async query() {
+      return { rows: [{ id: '41', email: 'tester@example.com', email_verified: false, verification_required: true }] };
+    },
+    async connect() { return availableResendClient; }
+  }, 'tester@example.com');
+  assert.equal(availableResend.status, 200);
+  assert.ok(availableResendQueries.some(item => item.sql.includes('pg_advisory_xact_lock(hashtextextended')));
+  assert.ok(availableResendQueries.some(item => item.sql.includes('INSERT INTO email_verification_tokens')));
+  assert.ok(availableResendQueries.some(item => item.sql === 'COMMIT'));
+  console.log('PASS: Verification resend issues a fresh token after the cooldown expires');
+
+
 
   console.log('All DevMate authentication tests passed.');
 }
