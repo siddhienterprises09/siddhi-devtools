@@ -160,7 +160,7 @@ async function issueVerification(pool, userId, email, options = {}) {
         [userId]
       );
       const recent = await client.query(
-        'SELECT id FROM email_verification_tokens WHERE user_id = $1 AND created_at > NOW() - INTERVAL \'60 seconds\' FOR UPDATE',
+        'SELECT id FROM email_verification_tokens WHERE user_id = $1 AND created_at > clock_timestamp() - INTERVAL \'60 seconds\' FOR UPDATE',
         [userId]
       );
       if (recent.rows.length > 0) {
@@ -174,7 +174,7 @@ async function issueVerification(pool, userId, email, options = {}) {
       [userId]
     );
     await client.query(
-      'INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'30 minutes\')',
+      'INSERT INTO email_verification_tokens (user_id, token_hash, expires_at, created_at) VALUES ($1, $2, NOW() + INTERVAL \'30 minutes\', clock_timestamp())',
       [userId, hashToken(token)]
     );
     await client.query('COMMIT');
@@ -267,15 +267,32 @@ async function verifyEmail(pool, token) {
   }
 
   const client = await pool.connect();
-
   try {
     await client.query('BEGIN');
 
-    const result = await client.query(
-      'SELECT id, user_id FROM email_verification_tokens WHERE token_hash = $1 AND expires_at > NOW() FOR UPDATE',
+    // Discover the account without locking the token row. Resend acquires the
+    // account advisory lock before touching token rows, so verification must
+    // take locks in the same order to avoid a row/advisory-lock deadlock.
+    const candidate = await client.query(
+      'SELECT user_id FROM email_verification_tokens WHERE token_hash = $1 AND expires_at > clock_timestamp()',
       [hashToken(token)]
     );
+    const userId = candidate.rows[0] && candidate.rows[0].user_id;
+    if (!userId) {
+      await client.query('ROLLBACK');
+      return { status: 400, error: 'Invalid or expired verification link.' };
+    }
 
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('devmate-email-verification:' || $1::text, 0))",
+      [userId]
+    );
+
+    // Re-read and lock only after obtaining the shared per-account lock.
+    const result = await client.query(
+      'SELECT id, user_id FROM email_verification_tokens WHERE token_hash = $1 AND user_id = $2 AND expires_at > clock_timestamp() FOR UPDATE',
+      [hashToken(token), userId]
+    );
     const row = result.rows[0];
     if (!row) {
       await client.query('ROLLBACK');
@@ -286,12 +303,10 @@ async function verifyEmail(pool, token) {
       'UPDATE users SET email_verified = TRUE WHERE id = $1',
       [row.user_id]
     );
-
     await client.query(
       'DELETE FROM email_verification_tokens WHERE user_id = $1',
       [row.user_id]
     );
-
     await client.query('COMMIT');
     return { status: 200, success: true, message: 'Email verified. You can now login.' };
   } catch (error) {
