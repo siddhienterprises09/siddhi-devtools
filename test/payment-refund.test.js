@@ -41,7 +41,26 @@ async function run() {
   const duplicate = await processProcessedRefundWebhook({ pool, event });
   assert.equal(duplicate.duplicate, true);
   assert.equal(pool.state.refunds.size, 1);
-  console.log('PASS: processed full refunds revoke the linked Pro entitlement and duplicate events are idempotent.');
+
+  const partialPool = makePool();
+  const partialEvent = { event: 'refund.processed', payload: { refund: { entity: {
+    id: 'rfnd_partial123', payment_id: 'pay_123abc', amount: 10000, status: 'processed'
+  } } } };
+  const partial = await processProcessedRefundWebhook({ pool: partialPool, event: partialEvent });
+  assert.equal(partial.fullyRefunded, false);
+  assert.equal(partial.refundedPaise, 10000);
+  assert.equal(partialPool.state.paymentStatus, 'verified');
+  assert.equal(partialPool.state.subscriptionCancelled, false);
+
+  const conflictingEvent = { event: 'refund.processed', payload: { refund: { entity: {
+    id: 'rfnd_123abc', payment_id: 'pay_123abc', amount: 10000, status: 'processed'
+  } } } };
+  await assert.rejects(
+    () => processProcessedRefundWebhook({ pool, event: conflictingEvent }),
+    /conflicting payment details/
+  );
+
+  console.log('PASS: processed full and partial refunds are reconciled, full refunds revoke linked Pro, and conflicting duplicate IDs are rejected.');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });
