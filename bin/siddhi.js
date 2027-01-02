@@ -6,6 +6,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { resolveApiBase } = require('./api-url');
 
 const VERSION = require('../package.json').version;
 const args = process.argv.slice(2);
@@ -147,11 +148,12 @@ function promptForToken() {
 }
 
 async function cliAccount(action, token) {
-  const base = (process.env.DEVMATE_API_URL || 'https://devmate-siddhi.onrender.com').replace(/\/$/, '');
+  const base = resolveApiBase(process.env);
   const headers = { Authorization: 'Bearer ' + token };
   const response = await fetch(base + (action === 'logout' ? '/api/cli/revoke' : '/api/cli/me'), {
     method: action === 'logout' ? 'POST' : 'GET',
-    headers
+    headers,
+    redirect: 'error'
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success) {
