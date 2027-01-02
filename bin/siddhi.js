@@ -80,9 +80,8 @@ function credentialPath() {
 function readCliToken() {
   const envToken = process.env.SIDDHI_API_TOKEN;
   if (envToken) return envToken;
-  const file = credentialPath();
   try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(credentialPath(), 'utf8'));
     return typeof data.token === 'string' ? data.token : null;
   } catch {
     return null;
@@ -90,18 +89,7 @@ function readCliToken() {
 }
 
 function saveCliToken(token) {
-  if (!/^sdv_[a-f0-9]{64}$/i.test(token)) {
-    throw new Error('Invalid token format. A DevMate CLI token should begin with sdv_.');
-  }
-  const dir = path.dirname(credentialPath());
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(credentialPath(), JSON.stringify({ token }) + '\n', { mode: 0o600 });
-  if (process.platform !== 'win32') fs.chmodSync(credentialPath(), 0o600);
-  else {
-    const identity = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
-    const icacls = spawnSync('icacls', [credentialPath(), '/inheritance:r', '/grant:r', `${identity}:(F)`], { encoding: 'utf8', windowsHide: true });
-    if (icacls.status !== 0) throw new Error('Could not restrict CLI credential file permissions. Use SIDDHI_API_TOKEN instead.');
-  }
+  require('./credential-store').saveCliToken(token, credentialPath());
 }
 
 

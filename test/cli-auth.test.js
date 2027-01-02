@@ -69,6 +69,54 @@ async function run() {
   assert.equal(dbCalls, 0);
   console.log('PASS: Token creation requires an authenticated user before database access');
 
+
+  // Credential persistence must remove a token file if Windows ACL hardening fails.
+  const credentialStore = require('../bin/credential-store');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'devmate-cli-auth-'));
+  const credentialFile = path.join(tempHome, 'credentials.json');
+  const validToken = 'sdv_' + 'a'.repeat(64);
+  try {
+    fs.writeFileSync(credentialFile, JSON.stringify({ token: 'previous-valid-token' }));
+    assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
+      platform: 'win32', identity: 'TEST\\user',
+      spawnSync: () => ({ status: 1, stderr: 'Access is denied.' })
+    }), /previous credential file was left untouched/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: 'previous-valid-token' });
+    assert.deepEqual(fs.readdirSync(tempHome), ['credentials.json']);
+    console.log('PASS: Windows ACL failure removes temporary file and preserves prior credentials');
+
+    assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
+      platform: 'win32', identity: 'TEST\\user',
+      spawnSync: () => ({ status: null, error: new Error('spawn icacls ENOENT') })
+    }), /previous credential file was left untouched/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: 'previous-valid-token' });
+    assert.deepEqual(fs.readdirSync(tempHome), ['credentials.json']);
+    console.log('PASS: icacls spawn failure removes temporary file and preserves prior credentials');
+
+    credentialStore.saveCliToken(validToken, credentialFile, {
+      platform: 'win32', identity: 'TEST\\user',
+      spawnSync: () => ({ status: 0, stdout: '' })
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: validToken });
+    console.log('PASS: Successful Windows ACL hardening preserves the credential file');
+
+    const collisionPath = credentialFile + '.tmp-' + Buffer.from('b'.repeat(16)).toString('hex');
+    fs.writeFileSync(collisionPath, 'do not delete');
+    assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
+      platform: 'win32',
+      identity: 'TEST\\\\user',
+      randomBytes: () => Buffer.from('b'.repeat(16)),
+      spawnSync: () => ({ status: 0, stdout: '' })
+    }), /EEXIST/);
+    assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'do not delete');
+    fs.unlinkSync(collisionPath);
+    console.log('PASS: Exclusive-create collision never deletes a pre-existing temporary path');
+  } finally {
+    fs.rmSync(tempHome, { recursive: true, force: true });
+  }
   console.log('All CLI authentication tests passed.');
 }
 

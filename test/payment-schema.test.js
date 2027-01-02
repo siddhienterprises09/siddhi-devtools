@@ -5,13 +5,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const schema = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
-const duplicateGuard = schema.indexOf('-- Refuse to build the unique index');
+const duplicateGuard = schema.indexOf('-- Detect historical receipt collisions before enforcing uniqueness.');
 const uniqueIndex = schema.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_provider_receipt_unique');
 assert.notEqual(duplicateGuard, -1, 'migration must detect duplicate non-NULL receipts');
 assert.ok(uniqueIndex > duplicateGuard, 'duplicate preflight must run before unique index creation');
 assert.match(schema.slice(duplicateGuard, uniqueIndex), /provider_receipt IS NOT NULL/);
 assert.match(schema.slice(duplicateGuard, uniqueIndex), /RAISE EXCEPTION/);
-assert.match(schema.slice(duplicateGuard, uniqueIndex), /DO\s+\$\$\s*BEGIN[\s\S]*?END\s+\$\$;/,
+assert.match(schema.slice(duplicateGuard, uniqueIndex), /DO\s+\$\$[\s\S]*?\bBEGIN\b[\s\S]*?\bEND\s+\$\$;/,
   'duplicate preflight must use valid PostgreSQL dollar-quoted DO block delimiters');
 assert.doesNotMatch(schema.slice(duplicateGuard, uniqueIndex), /\b(?:DELETE|UPDATE)\s+payments\b/i,
   'migration must never silently modify existing payment records');
