@@ -4,6 +4,58 @@ const assert = require('node:assert/strict');
 const auth = require('../auth');
 
 async function run() {
+  // SMTP config must enforce TLS and production email verification without network I/O.
+  const smtpKeys = ['NODE_ENV', 'RENDER', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'APP_BASE_URL', 'SMTP_SECURE', 'SMTP_FROM'];
+  const smtpSaved = Object.fromEntries(smtpKeys.map(key => [key, process.env[key]]));
+  try {
+    process.env.NODE_ENV = 'production';
+    process.env.RENDER = 'true';
+    process.env.SMTP_HOST = 'smtp.example.test';
+    process.env.SMTP_PORT = '587';
+    process.env.SMTP_USER = 'test-user';
+    process.env.SMTP_PASS = 'test-password-placeholder';
+    process.env.APP_BASE_URL = 'https://devmate.example.test';
+    process.env.SMTP_FROM = 'test@example.test';
+    process.env.SMTP_SECURE = 'true';
+    const startTls = auth.smtpConfig();
+    assert.ok(startTls);
+    assert.equal(startTls.secure, false);
+    const startTlsTransport = auth.createMailer(startTls);
+    assert.equal(startTlsTransport.options.requireTLS, true);
+    assert.equal(startTlsTransport.options.secure, false);
+    assert.equal(startTlsTransport.options.tls.minVersion, 'TLSv1.2');
+
+    process.env.SMTP_PORT = '465';
+    const implicitTls = auth.smtpConfig();
+    assert.ok(implicitTls);
+    assert.equal(implicitTls.secure, true);
+    const implicitTlsTransport = auth.createMailer(implicitTls);
+    assert.equal(implicitTlsTransport.options.secure, true);
+    assert.equal(implicitTlsTransport.options.requireTLS, false);
+    assert.equal(implicitTlsTransport.options.tls.minVersion, 'TLSv1.2');
+
+    for (const invalid of ['25', '2525', '5870']) {
+      process.env.SMTP_PORT = invalid;
+      assert.equal(auth.smtpConfig(), null);
+    }
+    process.env.SMTP_PORT = '587';
+    process.env.APP_BASE_URL = 'http://localhost:3000';
+    assert.equal(auth.smtpConfig(), null);
+    process.env.APP_BASE_URL = 'https://user:pass@devmate.example.test';
+    assert.equal(auth.smtpConfig(), null);
+    process.env.APP_BASE_URL = 'https://devmate.example.test/?token=unsafe';
+    assert.equal(auth.smtpConfig(), null);
+    process.env.APP_BASE_URL = 'https://devmate.example.test';
+    process.env.SMTP_HOST = 'smtp.example.test\r\nBcc:attacker@example.test';
+    assert.equal(auth.smtpConfig(), null);
+    console.log('PASS: Production SMTP requires safe HTTPS and TLS submission settings');
+  } finally {
+    for (const [key, value] of Object.entries(smtpSaved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
   let storedPasswordHash;
   const statements = [];
 
@@ -47,6 +99,27 @@ async function run() {
   assert.equal(weakPassword.status, 400);
   assert.equal(connectCalls, 0);
   console.log('PASS: Registration rejects invalid email and weak password before DB access');
+
+  // Production must not create accounts when verification email cannot be sent.
+  const productionKeys = ['NODE_ENV', 'RENDER', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'APP_BASE_URL'];
+  const productionSaved = Object.fromEntries(productionKeys.map(key => [key, process.env[key]]));
+  try {
+    for (const key of productionKeys) delete process.env[key];
+    process.env.NODE_ENV = 'production';
+    let productionDbCalls = 0;
+    const productionRegistration = await auth.register({
+      async connect() { productionDbCalls++; throw new Error('must not connect'); }
+    }, 'production@example.com', 'correct-horse-battery-staple');
+    assert.equal(productionRegistration.status, 503);
+    assert.equal(productionDbCalls, 0);
+  } finally {
+    for (const [key, value] of Object.entries(productionSaved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  console.log('PASS: Production registration fails closed without SMTP configuration');
+
 
   const loginQueries = [];
   const pool = {
