@@ -70,6 +70,17 @@ const event = {
 };
 
 async function run() {
+  // Conflicting Razorpay order entities must be rejected before database access.
+  const conflictingEvent = structuredClone(event);
+  conflictingEvent.payload.order = { entity: { id: 'order_different456' } };
+  let databaseTouched = false;
+  const conflicting = await activateCapturedPaymentFromWebhook({
+    pool: { async connect() { databaseTouched = true; throw new Error('Database must not be touched.'); } },
+    event: conflictingEvent
+  });
+  assert.deepEqual(conflicting, { handled: false, reason: 'order_id_mismatch' });
+  assert.equal(databaseTouched, false);
+
   const pool = makePool();
   const activated = await activateCapturedPaymentFromWebhook({ pool, event });
   assert.deepEqual(activated, { handled: true, activated: true });
