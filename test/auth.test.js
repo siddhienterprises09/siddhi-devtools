@@ -21,13 +21,17 @@ async function run() {
     assert.equal(startTls.secure, false);
     const startTlsTransport = auth.createMailer(startTls);
     assert.equal(startTlsTransport.options.requireTLS, true);
+    assert.equal(startTlsTransport.options.secure, false);
     assert.equal(startTlsTransport.options.tls.minVersion, 'TLSv1.2');
 
     process.env.SMTP_PORT = '465';
     const implicitTls = auth.smtpConfig();
     assert.ok(implicitTls);
     assert.equal(implicitTls.secure, true);
-    assert.equal(auth.createMailer(implicitTls).options.secure, true);
+    const implicitTlsTransport = auth.createMailer(implicitTls);
+    assert.equal(implicitTlsTransport.options.secure, true);
+    assert.equal(implicitTlsTransport.options.requireTLS, false);
+    assert.equal(implicitTlsTransport.options.tls.minVersion, 'TLSv1.2');
 
     for (const invalid of ['25', '2525', '5870']) {
       process.env.SMTP_PORT = invalid;
@@ -96,21 +100,22 @@ async function run() {
   console.log('PASS: Registration rejects invalid email and weak password before DB access');
 
   // Production must not create accounts when verification email cannot be sent.
-  const productionSaved = {};
-  for (const key of ['NODE_ENV', 'RENDER', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'APP_BASE_URL']) {
-    productionSaved[key] = process.env[key];
-    delete process.env[key];
-  }
-  process.env.NODE_ENV = 'production';
-  let productionDbCalls = 0;
-  const productionRegistration = await auth.register({
-    async connect() { productionDbCalls++; throw new Error('must not connect'); }
-  }, 'production@example.com', 'correct-horse-battery-staple');
-  assert.equal(productionRegistration.status, 503);
-  assert.equal(productionDbCalls, 0);
-  for (const [key, value] of Object.entries(productionSaved)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+  const productionKeys = ['NODE_ENV', 'RENDER', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'APP_BASE_URL'];
+  const productionSaved = Object.fromEntries(productionKeys.map(key => [key, process.env[key]]));
+  try {
+    for (const key of productionKeys) delete process.env[key];
+    process.env.NODE_ENV = 'production';
+    let productionDbCalls = 0;
+    const productionRegistration = await auth.register({
+      async connect() { productionDbCalls++; throw new Error('must not connect'); }
+    }, 'production@example.com', 'correct-horse-battery-staple');
+    assert.equal(productionRegistration.status, 503);
+    assert.equal(productionDbCalls, 0);
+  } finally {
+    for (const [key, value] of Object.entries(productionSaved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
   console.log('PASS: Production registration fails closed without SMTP configuration');
 
