@@ -30,6 +30,22 @@ try {
   assert.equal(rolledBack.status, 'rolled_back');
   assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
 
+  // Existing POSIX mode bits survive apply and rollback (including owner-only files).
+  if (process.platform !== 'win32') {
+    const privateFile = path.join(root, 'private-config.txt');
+    fs.writeFileSync(privateFile, 'private original\\n', { mode: 0o600 });
+    fs.chmodSync(privateFile, 0o600);
+    const modePreview = engine.preview(root, [
+      { path: 'private-config.txt', content: 'private updated\\n' }
+    ]);
+    engine.approve(modePreview.previewId);
+    const modeApplied = engine.apply(modePreview.previewId);
+    assert.equal(fs.statSync(privateFile).mode & 0o7777, 0o600);
+    engine.rollback(modeApplied.transactionId);
+    assert.equal(fs.statSync(privateFile).mode & 0o7777, 0o600);
+    assert.equal(fs.readFileSync(privateFile, 'utf8'), 'private original\\n');
+  }
+
   // Partial rollback is retryable: already-restored files stay restored.
   const retryExisting = path.join(root, 'retry-existing.txt');
   fs.writeFileSync(retryExisting, 'Before retry\\n');
