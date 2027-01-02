@@ -187,7 +187,7 @@ try {
   assert.equal(fs.existsSync(path.join(root, 'new-file.txt')), false);
 
   // Outstanding preview count is bounded; expired entries are swept on new work.
-  const capped = createSmartFixEngine({ maxPreviews: 1, maxAppliedTransactions: 1, maxRetainedBytes: 1024 });
+  const capped = createSmartFixEngine({ maxPreviews: 1, maxAppliedTransactions: 1, maxRetainedBytes: 1024, previewTTL: 1 });
   const cappedOne = capped.preview(root, [{ path: 'sample.txt', content: 'One\n' }]);
   assert.throws(
     () => capped.preview(root, [{ path: 'sample.txt', content: 'Two\n' }]),
