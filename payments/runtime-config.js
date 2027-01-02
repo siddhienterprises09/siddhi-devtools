@@ -10,22 +10,30 @@ function getRazorpayConfig(env = process.env) {
       ok: false,
       status: 503,
       code: 'PAYMENT_NOT_CONFIGURED',
-      error: 'Razorpay test keys are not configured.'
+      error: 'Razorpay credentials are not configured.'
     };
   }
 
-  // Never allow the hosted checkout route to use live credentials.
-  // Test mode must be explicit, and the key ID must be a Razorpay test key.
-  if (mode !== 'test' || !/^rzp_test_[A-Za-z0-9]+$/.test(keyId)) {
+  if (mode !== 'test' && mode !== 'live') {
     return {
       ok: false,
       status: 503,
-      code: 'PAYMENT_TEST_MODE_REQUIRED',
-      error: 'Payments are disabled until Razorpay test mode is explicitly configured.'
+      code: 'PAYMENT_MODE_REQUIRED',
+      error: 'Set RAZORPAY_MODE explicitly to test or live.'
     };
   }
 
-  return { ok: true, keyId, keySecret };
+  const expectedPrefix = mode === 'live' ? 'rzp_live_' : 'rzp_test_';
+  if (!new RegExp('^' + expectedPrefix + '[A-Za-z0-9]+$').test(keyId)) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'PAYMENT_MODE_KEY_MISMATCH',
+      error: 'The Razorpay key ID does not match the explicitly selected payment mode.'
+    };
+  }
+
+  return { ok: true, mode, keyId, keySecret };
 }
 
 module.exports = { getRazorpayConfig };
