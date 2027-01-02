@@ -130,6 +130,41 @@ async function run() {
       [userId]
     );
     assert.equal(subscriptions.rows[0].count, 1);
+    const linkedSubscription = await pool.query(
+      "SELECT source_payment_id FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
+      [userId]
+    );
+    assert.equal(Number(linkedSubscription.rows[0].source_payment_id), Number(inserted.rows[0].id));
+
+    const refundBody = JSON.stringify({
+      event: 'refund.processed',
+      payload: { refund: { entity: {
+        id: 'rfnd_webhookroute001',
+        payment_id: paymentId,
+        amount: 49900,
+        status: 'processed'
+      } } }
+    });
+    const refunded = await postWebhook(refundBody, sign(refundBody));
+    assert.equal(refunded.status, 200);
+    const refundResult = await refunded.json();
+    assert.equal(refundResult.success, true);
+    assert.equal(refundResult.fullyRefunded, true);
+
+    const refundedPayment = await pool.query(
+      'SELECT status FROM payments WHERE id=$1',
+      [inserted.rows[0].id]
+    );
+    assert.equal(refundedPayment.rows[0].status, 'refunded');
+    const cancelledSubscription = await pool.query(
+      "SELECT status FROM subscriptions WHERE user_id=$1 AND source_payment_id=$2 AND plan='pro'",
+      [userId, inserted.rows[0].id]
+    );
+    assert.equal(cancelledSubscription.rows[0].status, 'cancelled');
+
+    const duplicateRefund = await postWebhook(refundBody, sign(refundBody));
+    assert.equal(duplicateRefund.status, 200);
+    assert.equal((await duplicateRefund.json()).duplicate, true);
 
     const malformed = '{not-json';
     const malformedResponse = await postWebhook(malformed, sign(malformed));

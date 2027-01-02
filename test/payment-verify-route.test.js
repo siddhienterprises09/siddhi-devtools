@@ -151,6 +151,11 @@ async function run() {
       [userId]
     );
     assert.equal(activeSubscriptions.rows[0].count, 1);
+    const linkedSubscription = await pool.query(
+      "SELECT source_payment_id FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
+      [userId]
+    );
+    assert.equal(Number(linkedSubscription.rows[0].source_payment_id), Number(validInserted.rows[0].id));
     console.log('PASS: stale-price rejection, successful captured-payment activation and concurrent duplicate verification.');
   } finally {
     if (child && child.exitCode === null) {
