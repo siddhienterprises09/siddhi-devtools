@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { createSmartFixEngine } = require('./smart-fix');
 const { applyAiPatches } = require('./ai-patch');
 const { normalizeProjectRelativePath } = require('./path-normalization');
+const { createBoundedMap } = require('./local-agent-limits');
 
 const HOST = '127.0.0.1';
 const PORT = 4177;
@@ -33,8 +34,12 @@ async function loadAccessKey() {
   }
 }
 
-const previews = new Map();
-const rollbacks = new Map();
+const previews = createBoundedMap({
+  maxEntries: 20, maxBytes: 32 * 1024 * 1024,
+  expiresAt: item => item.expires,
+  measure: item => Buffer.byteLength(item.original, 'utf8') + Buffer.byteLength(item.proposed, 'utf8')
+});
+const rollbacks = createBoundedMap({ maxEntries: 20, maxBytes: 20 * 1024, measure: () => 1024 });
 const smartFix = createSmartFixEngine();
 
 function hash(value) {
@@ -1026,13 +1031,12 @@ const server = http.createServer(async (req, res) => {
       const proposed = makeProposal(original);
       const id = crypto.randomUUID();
 
-      previews.set(id, {
-        file,
-        original,
-        proposed,
-        originalHash: hash(original),
+      if (!previews.set(id, {
+        file, original, proposed, originalHash: hash(original),
         expires: Date.now() + 5 * 60 * 1000
-      });
+      })) {
+        return send(res, 429, { error: 'Local Agent preview capacity reached. Complete or allow an existing preview to expire before creating another.' }, origin);
+      }
 
       return send(res, 200, {
         previewId: id,
@@ -1050,7 +1054,7 @@ const server = http.createServer(async (req, res) => {
     if (req.url === '/api/approve') {
       const item = previews.get(body.previewId);
 
-      if (!item || item.expires < Date.now()) {
+      if (!item) {
         return send(res, 400, {
           error: 'Preview missing or expired. Create a new preview.'
         }, origin);
@@ -1067,6 +1071,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, 409, {
           error: 'File changed since preview. Create a new preview.'
         }, origin);
+      }
+
+      if (rollbacks.size >= 20) {
+        return send(res, 429, { error: 'Local Agent rollback capacity reached. Complete an existing rollback before applying another fix.' }, origin);
       }
 
       const backup = item.file + '.devmate-backup';
@@ -1092,11 +1100,11 @@ const server = http.createServer(async (req, res) => {
 
       const rollbackId = crypto.randomUUID();
 
-      rollbacks.set(rollbackId, {
-        file: item.file,
-        backup,
-        appliedHash: hash(item.proposed)
-      });
+      if (!rollbacks.set(rollbackId, {
+        file: item.file, backup, appliedHash: hash(item.proposed)
+      })) {
+        throw new Error('Rollback record capacity unexpectedly exhausted; backup retained for manual recovery.');
+      }
 
       previews.delete(body.previewId);
 
@@ -1151,6 +1159,12 @@ const server = http.createServer(async (req, res) => {
     }, origin);
   }
 });
+
+// Bound idle/slow HTTP connections and concurrent sockets for the local-only agent.
+server.requestTimeout = 15000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 5000;
+server.maxConnections = 64;
 
 loadAccessKey().then(() => {
   server.listen(PORT, HOST, () => {
