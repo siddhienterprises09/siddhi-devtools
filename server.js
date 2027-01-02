@@ -2028,11 +2028,12 @@ async function initializeDatabase() {
 
   const adminEmail = (process.env.ADMIN_EMAIL || '').trim();
   if (adminEmail) {
-    const promoted = await dbPool.query(
-      "UPDATE users SET role='admin' WHERE lower(email)=lower($1)",
-      [adminEmail]
+    const { provisionVerifiedAdmin } = require('./security/admin-bootstrap');
+    const result = await provisionVerifiedAdmin(dbPool, adminEmail);
+    console.log(
+      'Verified admin account provisioning checked:',
+      result.promoted ? 'verified account promoted' : 'no verified matching account'
     );
-    console.log('Admin account provisioning checked:', promoted.rowCount, 'matching account(s).');
   } else {
     console.log('ADMIN_EMAIL not configured; no admin account promoted.');
   }
