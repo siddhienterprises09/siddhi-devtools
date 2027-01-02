@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { processProcessedRefundWebhook } = require('../payments/refund-service');
 
 function makePool() {
-  const state = { paymentStatus: 'verified', paymentId: 7, amount: 49900, refunds: new Set(), subscriptionCancelled: false };
+  const state = { paymentStatus: 'verified', paymentId: 7, amount: 49900, refunds: new Map(), subscriptionCancelled: false };
   return {
     state,
     async connect() {
@@ -14,10 +14,10 @@ function makePool() {
           if (sql.includes('FROM payments')) return { rowCount: 1, rows: [{ id: state.paymentId, user_id: 12, amount_paise: state.amount, status: state.paymentStatus }] };
           if (sql.includes('INSERT INTO payment_refunds')) {
             if (state.refunds.has(params[1])) return { rowCount: 0, rows: [] };
-            state.refunds.add(params[1]);
+            state.refunds.set(params[1], params[2]);
             return { rowCount: 1, rows: [] };
           }
-          if (sql.includes('SUM(amount_paise)')) return { rowCount: 1, rows: [{ refunded_paise: state.refunds.size * 24950 }] };
+          if (sql.includes('SUM(amount_paise)')) return { rowCount: 1, rows: [{ refunded_paise: [...state.refunds.values()].reduce((sum, value) => sum + value, 0) }] };
           if (sql.includes("UPDATE payments SET status='refunded'")) { state.paymentStatus = 'refunded'; return { rowCount: 1, rows: [] }; }
           if (sql.includes("UPDATE subscriptions")) { state.subscriptionCancelled = true; return { rowCount: 1, rows: [] }; }
           throw new Error('Unexpected SQL: ' + sql);
