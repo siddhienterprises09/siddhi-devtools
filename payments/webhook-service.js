@@ -24,6 +24,17 @@ async function activateCapturedPaymentFromWebhook({ pool, event }) {
 
   const payment = event?.payload?.payment?.entity;
   const order = event?.payload?.order?.entity;
+
+  // Razorpay may include the order in both payload entities. If both IDs are
+  // present, they must agree before either can be used for payment matching.
+  if (
+    payment?.order_id != null && order?.id != null &&
+    (typeof payment.order_id !== 'string' || typeof order.id !== 'string' ||
+      payment.order_id !== order.id)
+  ) {
+    return { handled: false, reason: 'order_id_mismatch' };
+  }
+
   const orderId = payment?.order_id || order?.id;
   const paymentId = payment?.id;
 
