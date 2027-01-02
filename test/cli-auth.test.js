@@ -103,7 +103,7 @@ async function run() {
     assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: validToken });
     console.log('PASS: Successful Windows ACL hardening preserves the credential file');
 
-    const collisionPath = credentialFile + '.tmp-' + 'b'.repeat(32);
+    const collisionPath = credentialFile + '.tmp-' + Buffer.from('b'.repeat(16)).toString('hex');
     fs.writeFileSync(collisionPath, 'do not delete');
     assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
       platform: 'win32',
