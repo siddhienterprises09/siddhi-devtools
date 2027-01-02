@@ -1208,9 +1208,9 @@ const server = http.createServer(async (req, res) => {
         if (updated.rowCount !== 1) throw new Error('Payment update failed.');
 
         await client.query(
-          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at)
-           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days' FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
-          [paymentUser.id]
+          `INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at,source_payment_id)
+           SELECT $1,'pro','active',GREATEST(NOW(),COALESCE(MAX(expires_at),NOW())),GREATEST(NOW(),COALESCE(MAX(expires_at),NOW()))+INTERVAL '30 days',$2 FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'`,
+          [paymentUser.id,payment.id]
         );
         await client.query('COMMIT');
       } catch (error) {
