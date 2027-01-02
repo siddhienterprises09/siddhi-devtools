@@ -1,5 +1,7 @@
 'use strict';
 
+let cleanupTick = 0;
+
 async function consumeRateLimit(pool, key, limit, windowMs) {
   if (!pool || typeof pool.query !== 'function') {
     throw new Error('Shared rate limiting requires PostgreSQL.');
@@ -28,6 +30,24 @@ async function consumeRateLimit(pool, key, limit, windowMs) {
   if (!result || !Array.isArray(result.rows) || !result.rows[0] ||
       !Number.isSafeInteger(Number(result.rows[0].request_count))) {
     throw new Error('Shared rate-limit storage returned an invalid result.');
+  }
+  cleanupTick++;
+  if (cleanupTick >= 100) {
+    cleanupTick = 0;
+    // Delete stale buckets in bounded batches; never scan/delete the full table at once.
+    await pool.query(
+      `WITH stale AS (
+         SELECT bucket_key FROM rate_limit_counters
+         WHERE updated_at < NOW() - INTERVAL '24 hours'
+         ORDER BY updated_at ASC
+         LIMIT 1000
+       )
+       DELETE FROM rate_limit_counters AS counters
+       USING stale
+       WHERE counters.bucket_key = stale.bucket_key`
+    ).catch(error => {
+      console.error('Rate-limit counter cleanup failed:', error.message);
+    });
   }
   return Number(result.rows[0].request_count) <= limit;
 }
