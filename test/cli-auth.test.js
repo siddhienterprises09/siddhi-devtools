@@ -79,19 +79,22 @@ async function run() {
   const credentialFile = path.join(tempHome, 'credentials.json');
   const validToken = 'sdv_' + 'a'.repeat(64);
   try {
+    fs.writeFileSync(credentialFile, JSON.stringify({ token: 'previous-valid-token' }));
     assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
       platform: 'win32', identity: 'TEST\\user',
       spawnSync: () => ({ status: 1, stderr: 'Access is denied.' })
-    }), /newly written file was removed/);
-    assert.equal(fs.existsSync(credentialFile), false);
-    console.log('PASS: Windows ACL failure removes the newly written CLI token file');
+    }), /previous credential file was left untouched/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: 'previous-valid-token' });
+    assert.deepEqual(fs.readdirSync(tempHome), ['credentials.json']);
+    console.log('PASS: Windows ACL failure removes temporary file and preserves prior credentials');
 
     assert.throws(() => credentialStore.saveCliToken(validToken, credentialFile, {
       platform: 'win32', identity: 'TEST\\user',
       spawnSync: () => ({ status: null, error: new Error('spawn icacls ENOENT') })
     }), /newly written file was removed/);
-    assert.equal(fs.existsSync(credentialFile), false);
-    console.log('PASS: icacls spawn failure removes the newly written CLI token file');
+    assert.deepEqual(JSON.parse(fs.readFileSync(credentialFile, 'utf8')), { token: 'previous-valid-token' });
+    assert.deepEqual(fs.readdirSync(tempHome), ['credentials.json']);
+    console.log('PASS: icacls spawn failure removes temporary file and preserves prior credentials');
 
     credentialStore.saveCliToken(validToken, credentialFile, {
       platform: 'win32', identity: 'TEST\\user',
