@@ -1,19 +1,19 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { createBoundedMap } = require('../bin/local-agent-limits');
-const now = 1000;
+const now = Date.now();
 const previews = createBoundedMap({ maxEntries: 2, maxBytes: 10,
   expiresAt: item => item.expires, measure: item => item.bytes });
-assert.equal(previews.set('a', { bytes: 4, expires: now + 100 }), true);
-assert.equal(previews.set('b', { bytes: 4, expires: now + 100 }), true);
-assert.equal(previews.set('c', { bytes: 1, expires: now + 100 }), false);
+assert.equal(previews.set('a', { bytes: 4, expires: now + 100000 }), true);
+assert.equal(previews.set('b', { bytes: 4, expires: now + 100000 }), true);
+assert.equal(previews.set('c', { bytes: 1, expires: now + 100000 }), false);
 assert.equal(previews.size, 2);
 assert.equal(previews.retainedBytes, 8);
-assert.equal(previews.get('a', now + 101), undefined);
+assert.equal(previews.get('a', now + 100001), undefined);
 assert.equal(previews.size, 0);
 assert.equal(previews.retainedBytes, 0);
-assert.equal(previews.set('c', { bytes: 10, expires: now + 100 }), true);
-assert.equal(previews.set('d', { bytes: 1, expires: now + 100 }), false);
+assert.equal(previews.set('c', { bytes: 10, expires: now + 100000 }), true);
+assert.equal(previews.set('d', { bytes: 1, expires: now + 100000 }), false);
 assert.equal(previews.delete('c'), true);
 assert.equal(previews.retainedBytes, 0);
 const rollbacks = createBoundedMap({ maxEntries: 1, maxBytes: 100, measure: () => 10 });
