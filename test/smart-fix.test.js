@@ -186,6 +186,35 @@ try {
   engine.rollback(created.transactionId);
   assert.equal(fs.existsSync(path.join(root, 'new-file.txt')), false);
 
+  // Outstanding preview count is bounded; expired entries are swept on new work.
+  const capped = createSmartFixEngine({ maxPreviews: 1, maxAppliedTransactions: 1, maxRetainedBytes: 1024 });
+  const cappedOne = capped.preview(root, [{ path: 'sample.txt', content: 'One\n' }]);
+  assert.throws(
+    () => capped.preview(root, [{ path: 'sample.txt', content: 'Two\n' }]),
+    /preview capacity/i
+  );
+  const waitForCapExpiry = Date.now() + 5;
+  while (Date.now() < waitForCapExpiry) {}
+  const cappedTwo = capped.preview(root, [{ path: 'sample.txt', content: 'Two\n' }]);
+  assert.throws(() => capped.approve(cappedOne.previewId), /not found|expired/i);
+  capped.approve(cappedTwo.previewId);
+  const cappedApplied = capped.apply(cappedTwo.previewId);
+  assert.throws(
+    () => {
+      const next = capped.preview(root, [{ path: 'sample.txt', content: 'Three\n' }]);
+      capped.approve(next.previewId);
+      capped.apply(next.previewId);
+    },
+    /rollback capacity/i
+  );
+  capped.rollback(cappedApplied.transactionId);
+
+  const byteCapped = createSmartFixEngine({ maxRetainedBytes: 8 });
+  assert.throws(
+    () => byteCapped.preview(root, [{ path: 'sample.txt', content: 'Content exceeds cap\n' }]),
+    /retained-data limit/i
+  );
+
   console.log('Smart Fix safety and rollback tests passed.');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
