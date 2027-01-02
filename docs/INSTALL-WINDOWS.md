@@ -18,6 +18,9 @@ This is the DevMate source package with a Windows setup helper. It is not a sign
 
 Setup uses npm ci and installs dependencies in this DevMate folder only. It does not run as Administrator and does not modify other projects. The Windows launcher binds the local server to 127.0.0.1 so it is not exposed to other devices on your network. Hosted deployments retain their existing host binding.
 
+## Local Agent project approval
+The Local Agent requires one explicitly approved project folder each time it starts. When the Local Agent window opens, enter the full absolute path to the project folder you intend to inspect. Only that exact folder is authorized for this session; selecting a different folder requires restarting the Local Agent and approving it. If you start `node bin/agent.js` manually, set `DEVMATE_ALLOWED_PROJECT_ROOTS` to an absolute path first. The agent refuses to start when no valid project root is configured.
+
 ## Access key
 On first start, DevMate creates .devmate-access-key in its own folder. Keep the key private. If the dashboard asks for it, open a second Command Prompt in the DevMate folder and run:
 
