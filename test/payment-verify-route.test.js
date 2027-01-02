@@ -114,6 +114,45 @@ async function run() {
     );
     assert.equal(subscriptions.rows[0].count, 0);
 
+    // Previously verified payments at a superseded price must not be reactivated.
+    const staleVerifiedOrderId = 'order_staleverified001';
+    const staleVerifiedPaymentId = 'pay_staleverified001';
+    const staleVerifiedSignature = crypto.createHmac('sha256', keySecret)
+      .update(staleVerifiedOrderId + '|' + staleVerifiedPaymentId).digest('hex');
+    const staleVerifiedInsert = await pool.query(
+      `INSERT INTO payments (user_id,provider,provider_order_id,provider_payment_id,amount_paise,currency,status)
+       VALUES ($1,'razorpay',$2,$3,19900,'INR','verified') RETURNING id`,
+      [userId, staleVerifiedOrderId, staleVerifiedPaymentId]
+    );
+    const staleVerifiedResponse = await fetch(baseUrl + '/api/payments/verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': baseUrl,
+        'x-devmate-key': accessKey,
+        'Cookie': 'devmate_session=' + sessionToken
+      },
+      body: JSON.stringify({
+        orderId: staleVerifiedOrderId,
+        paymentId: staleVerifiedPaymentId,
+        signature: staleVerifiedSignature
+      })
+    });
+    const staleVerifiedBody = await staleVerifiedResponse.json();
+    assert.equal(staleVerifiedResponse.status, 409);
+    assert.equal(staleVerifiedBody.code, 'PAYMENT_ORDER_PRICE_CHANGED');
+    const preservedStaleVerified = await pool.query(
+      'SELECT status,provider_payment_id FROM payments WHERE id=$1',
+      [staleVerifiedInsert.rows[0].id]
+    );
+    assert.equal(preservedStaleVerified.rows[0].status, 'verified');
+    assert.equal(preservedStaleVerified.rows[0].provider_payment_id, staleVerifiedPaymentId);
+    const staleVerifiedSubscriptions = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM subscriptions WHERE user_id=$1 AND plan='pro' AND status='active'",
+      [userId]
+    );
+    assert.equal(staleVerifiedSubscriptions.rows[0].count, 0);
+
     const validOrderId = 'order_successfulverify001';
     const validPaymentId = 'pay_successfulverify001';
     const validSignature = crypto.createHmac('sha256', keySecret)
@@ -156,7 +195,7 @@ async function run() {
     );
     assert.equal(activationEmails.rows[0].count, 1,
       'browser-first payment verification must queue the activation email in the same transaction');
-    console.log('PASS: stale-price rejection, successful captured-payment activation, activation email outbox and concurrent duplicate verification.');
+    console.log('PASS: stale pending and already-verified price rejection, successful captured-payment activation, activation email outbox and concurrent duplicate verification.');
   } finally {
     if (child && child.exitCode === null) {
       child.kill();

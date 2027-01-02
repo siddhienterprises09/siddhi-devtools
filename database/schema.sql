@@ -152,6 +152,62 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
   received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Durable operator queue for captured payments that cannot safely activate
+-- because their stored price has been superseded. The webhook event and case
+-- are committed atomically before the provider receives an acknowledgement.
+CREATE TABLE IF NOT EXISTS payment_reconciliation_cases (
+  id BIGSERIAL PRIMARY KEY,
+  event_id TEXT NOT NULL UNIQUE REFERENCES payment_webhook_events(event_id),
+  event_type TEXT NOT NULL,
+  payment_id BIGINT NOT NULL REFERENCES payments(id),
+  provider_order_id TEXT NOT NULL,
+  provider_payment_id TEXT NOT NULL,
+  stored_amount_paise BIGINT NOT NULL CHECK (stored_amount_paise > 0),
+  stored_currency TEXT NOT NULL,
+  provider_amount_paise BIGINT NOT NULL CHECK (provider_amount_paise > 0),
+  provider_currency TEXT NOT NULL,
+  expected_amount_paise BIGINT NOT NULL CHECK (expected_amount_paise > 0),
+  payment_status TEXT NOT NULL CHECK (payment_status IN ('pending','verified','failed','refunded')),
+  reason_code TEXT NOT NULL,
+  review_status TEXT NOT NULL DEFAULT 'open'
+    CHECK (review_status IN ('open','in_review','resolved','closed')),
+  resolution_note TEXT,
+  reviewed_at TIMESTAMPTZ,
+  resolved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_open
+  ON payment_reconciliation_cases(review_status, created_at)
+  WHERE review_status IN ('open','in_review');
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_payment
+  ON payment_reconciliation_cases(payment_id, created_at DESC);
+
+-- Explicitly widen the status constraint on databases where the table
+-- already existed before failed/refunded cases were added. Preserve all rows.
+DO $recon$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'payment_reconciliation_cases'::regclass
+      AND conname = 'payment_reconciliation_cases_payment_status_check'
+      AND contype = 'c'
+  ) THEN
+    ALTER TABLE payment_reconciliation_cases
+      DROP CONSTRAINT payment_reconciliation_cases_payment_status_check;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'payment_reconciliation_cases'::regclass
+      AND conname = 'payment_reconciliation_cases_payment_status_check'
+      AND contype = 'c'
+  ) THEN
+    ALTER TABLE payment_reconciliation_cases
+      ADD CONSTRAINT payment_reconciliation_cases_payment_status_check
+      CHECK (payment_status IN ('pending','verified','failed','refunded'));
+  END IF;
+END $recon$;
+
 CREATE TABLE IF NOT EXISTS payment_email_outbox (
   id BIGSERIAL PRIMARY KEY,
   payment_id BIGINT NOT NULL REFERENCES payments(id),

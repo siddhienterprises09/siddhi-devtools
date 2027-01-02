@@ -29,10 +29,10 @@ assert.ok(Array.isArray(files), "npm pack result did not contain a files list.")
 const paths = new Set(files.map((file) => file.path.replace(/\\/g, "/")));
 const required = [
   "package.json", "README.md", "LICENSE",
-  "bin/siddhi.js", "bin/agent.js", "bin/ai-patch.js",
-  "bin/project-diagnose.js", "bin/smart-fix.js",
+  "bin/siddhi.js", "bin/agent.js", "bin/local-agent-limits.js", "bin/ai-patch.js",
+  "bin/project-diagnose.js", "bin/smart-fix.js", "bin/path-normalization.js",
   "server.js", "auth.js", "index.html", "marketing.html",
-  "database/schema.sql", "render.yaml"
+  "database/schema.sql", "database/pool-config.js", "render.yaml"
 ];
 const missing = required.filter((file) => !paths.has(file));
 assert.deepEqual(missing, [], "Required package files are missing: " + missing.join(", "));

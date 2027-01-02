@@ -134,6 +134,22 @@ try {
   ownership.rollback(ownedApply.transactionId, 'user-a');
   assert.equal(fs.readFileSync(target, 'utf8'), 'Original content\n');
 
+  // Existing POSIX permission bits survive atomic apply and rollback.
+  if (process.platform !== 'win32') {
+    const privateTarget = path.join(root, 'private-mode.txt');
+    fs.writeFileSync(privateTarget, 'Private original\\n', { mode: 0o600 });
+    fs.chmodSync(privateTarget, 0o600);
+    const privatePreview = engine.preview(root, [
+      { path: 'private-mode.txt', content: 'Private updated\\n' }
+    ]);
+    engine.approve(privatePreview.previewId);
+    const privateApplied = engine.apply(privatePreview.previewId);
+    assert.equal(fs.statSync(privateTarget).mode & 0o777, 0o600);
+    engine.rollback(privateApplied.transactionId);
+    assert.equal(fs.statSync(privateTarget).mode & 0o777, 0o600);
+    assert.equal(fs.readFileSync(privateTarget, 'utf8'), 'Private original\\n');
+  }
+
   // Reject traversal and absolute paths before any write.
   assert.throws(
     () => engine.preview(root, [{ path: '../outside.txt', content: 'unsafe' }]),
@@ -185,6 +201,35 @@ try {
   assert.equal(fs.readFileSync(path.join(root, 'new-file.txt'), 'utf8'), 'Created by DevMate\n');
   engine.rollback(created.transactionId);
   assert.equal(fs.existsSync(path.join(root, 'new-file.txt')), false);
+
+  // Outstanding preview count is bounded; expired entries are swept on new work.
+  const capped = createSmartFixEngine({ maxPreviews: 1, maxAppliedTransactions: 1, maxRetainedBytes: 1024, previewTTL: 1 });
+  const cappedOne = capped.preview(root, [{ path: 'sample.txt', content: 'One\n' }]);
+  assert.throws(
+    () => capped.preview(root, [{ path: 'sample.txt', content: 'Two\n' }]),
+    /preview capacity/i
+  );
+  const waitForCapExpiry = Date.now() + 5;
+  while (Date.now() < waitForCapExpiry) {}
+  const cappedTwo = capped.preview(root, [{ path: 'sample.txt', content: 'Two\n' }]);
+  assert.throws(() => capped.approve(cappedOne.previewId), /not found|expired/i);
+  capped.approve(cappedTwo.previewId);
+  const cappedApplied = capped.apply(cappedTwo.previewId);
+  assert.throws(
+    () => {
+      const next = capped.preview(root, [{ path: 'sample.txt', content: 'Three\n' }]);
+      capped.approve(next.previewId);
+      capped.apply(next.previewId);
+    },
+    /rollback capacity/i
+  );
+  capped.rollback(cappedApplied.transactionId);
+
+  const byteCapped = createSmartFixEngine({ maxRetainedBytes: 8 });
+  assert.throws(
+    () => byteCapped.preview(root, [{ path: 'sample.txt', content: 'Content exceeds cap\n' }]),
+    /retained-data limit/i
+  );
 
   console.log('Smart Fix safety and rollback tests passed.');
 } finally {

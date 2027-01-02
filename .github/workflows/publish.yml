@@ -27,6 +27,19 @@ jobs:
 
       - name: Run tests
         run: npm test
+      - name: Install and smoke-test the packed npm artifact
+        run: |
+          set -euo pipefail
+          package_dir="$(mktemp -d)"
+          consumer_dir="$package_dir/consumer"
+          mkdir -p "$consumer_dir"
+          npm pack --pack-destination "$package_dir"
+          tarball="$(find "$package_dir" -maxdepth 1 -name 'siddhi-devtools-*.tgz' -print -quit)"
+          test -n "$tarball"
+          cd "$consumer_dir"
+          npm install --ignore-scripts --no-audit --no-fund "$tarball"
+          node node_modules/siddhi-devtools/bin/siddhi.js --version
+          node -e "const pool=require('siddhi-devtools/database/pool-config'); if (typeof pool.buildDatabasePoolConfig !== 'function') throw new Error('Database pool config export missing'); const paths=require('siddhi-devtools/bin/path-normalization'); if (typeof paths.normalizeProjectRelativePath !== 'function') throw new Error('Agent path normalization export missing'); for (const name of ['adm-zip','pg','nodemailer','espree','eslint-scope']) require.resolve(name); console.log('PASS: packed npm artifact installs and required runtime modules resolve.');"
 
       - name: Publish package
         run: npm publish

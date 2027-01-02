@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { queueProActivation } = require('./activation-service');
+const { isCurrentProPrice, ORDER_AMOUNT_PAISE } = require('./order-service');
 
 function validSignature(rawBody, signature, secret) {
   if (!Buffer.isBuffer(rawBody) || typeof signature !== 'string' ||
@@ -122,6 +123,42 @@ async function handleRazorpayWebhook({ pool, rawBody, signature, secret, eventId
       if (Number(row.amount_paise) !== Number(entity.amount) || row.currency !== entity.currency) {
         await client.query('ROLLBACK');
         return { status: 409, body: { success: false, error: 'Payment amount or currency mismatch.' } };
+      }
+      // Validate the stored plan price before either the pending or
+      // already-verified path. Older verified records must not enqueue a
+      // fresh activation when a delayed webhook is replayed after a price change.
+      if (!isCurrentProPrice(row)) {
+        // Persist the exception in the same transaction as the webhook event.
+        // Razorpay will not need to retry after the 200 response: operators can
+        // still find every captured stale-price payment in this durable queue.
+        const reconciliation = await client.query(
+          `INSERT INTO payment_reconciliation_cases
+             (event_id,event_type,payment_id,provider_order_id,provider_payment_id,
+              stored_amount_paise,stored_currency,provider_amount_paise,provider_currency,
+              expected_amount_paise,payment_status,reason_code)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           ON CONFLICT (event_id) DO NOTHING
+           RETURNING id`,
+          [
+            eventId.trim(), type, row.id, entity.order_id, entity.id,
+            Number(row.amount_paise), row.currency, Number(entity.amount), entity.currency,
+            ORDER_AMOUNT_PAISE, row.status, 'stored_price_superseded'
+          ]
+        );
+        if (reconciliation.rowCount !== 1) {
+          throw new Error('Payment reconciliation case could not be persisted.');
+        }
+        await client.query('COMMIT');
+        return {
+          status: 200,
+          body: {
+            success: true,
+            activated: false,
+            manualReviewRequired: true,
+            reconciliationRecorded: true,
+            code: 'PAYMENT_PRICE_REQUIRES_RECONCILIATION'
+          }
+        };
       }
       if (row.status === 'verified') {
         if (row.provider_payment_id !== entity.id) {

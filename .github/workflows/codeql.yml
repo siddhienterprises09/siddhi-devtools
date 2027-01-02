@@ -2,9 +2,9 @@ name: CodeQL
 
 on:
   push:
-    branches: [main, "integration/launch-candidate-2027-01-01"]
+    branches: [main, "integration/launch-candidate-2027-01-01", "fix/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "integration/launch-candidate-2027-01-01"]
   schedule:
     - cron: "41 5 * * 2"
   workflow_dispatch:
