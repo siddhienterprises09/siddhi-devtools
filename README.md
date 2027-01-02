@@ -90,7 +90,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 Copy the generated value directly into the Render environment variable. Do not paste it into public issues, logs, screenshots, or chat messages.
 
-If PostgreSQL-backed accounts are intentionally enabled, configure **DATABASE_URL** as a protected Render environment variable. **ADMIN_EMAIL** is optional and automatically grants the admin role to an existing account whose email matches that value; set it only when you deliberately want that account to have administrator access. Do not put database credentials or admin account details in source files.
+If PostgreSQL-backed accounts are intentionally enabled, configure **DATABASE_URL** as a protected Render environment variable. **ADMIN_EMAIL** is optional. At startup, DevMate promotes a matching account only when that account's `email_verified` value is true; an unverified matching account is not promoted. Set this variable only when you deliberately want the verified matching account to have administrator access. Do not put database credentials or admin account details in source files.
 
 Changing Render environment variables or deploying the service is an operational action and is not performed by these documentation instructions.
 
