@@ -1534,11 +1534,39 @@ const server = http.createServer(async (req, res) => {
 
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
+    // In hosted production, report healthy only while the required database is reachable.
+    if (!dbPool && (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true')) {
+      return send(res, 503, {
+        success: false,
+        service: 'DevMate',
+        version: VERSION,
+        status: 'unhealthy',
+        error: 'Required database is unavailable.',
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    if (dbPool) {
+      try {
+        await dbPool.query('SELECT 1');
+      } catch (_) {
+        return send(res, 503, {
+          success: false,
+          service: 'DevMate',
+          version: VERSION,
+          status: 'unhealthy',
+          error: 'Database health check failed.',
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
+
     return send(res, 200, {
       success: true,
       service: 'DevMate',
       version: VERSION,
       status: 'healthy',
+      dependencies: { database: dbPool ? 'healthy' : 'not-configured-local-development' },
       features: [
         'Build & Error Doctor',
         'Project Scanner',

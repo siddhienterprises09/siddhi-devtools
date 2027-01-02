@@ -143,18 +143,38 @@ function checkLoginRate(ip) {
   return entry.count <= MAX_LOGIN_ATTEMPTS;
 }
 
-async function issueVerification(pool, userId, email) {
+async function issueVerification(pool, userId, email, options = {}) {
   const token = crypto.randomBytes(32).toString('hex');
+  const enforceCooldown = options.enforceCooldown === true;
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
+
+    // Serialize resend attempts for this account before checking the cooldown.
+    if (enforceCooldown) {
+      // Transaction-scoped advisory lock serializes resends without taking
+      // the user row lock used by verification completion (avoids lock inversion).
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('devmate-email-verification:' || $1::text, 0))",
+        [userId]
+      );
+      const recent = await client.query(
+        'SELECT id FROM email_verification_tokens WHERE user_id = $1 AND created_at > clock_timestamp() - INTERVAL \'60 seconds\' FOR UPDATE',
+        [userId]
+      );
+      if (recent.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+    }
+
     await client.query(
       'DELETE FROM email_verification_tokens WHERE user_id = $1',
       [userId]
     );
     await client.query(
-      'INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL \'30 minutes\')',
+      'INSERT INTO email_verification_tokens (user_id, token_hash, expires_at, created_at) VALUES ($1, $2, NOW() + INTERVAL \'30 minutes\', clock_timestamp())',
       [userId, hashToken(token)]
     );
     await client.query('COMMIT');
@@ -166,6 +186,7 @@ async function issueVerification(pool, userId, email) {
   }
 
   await sendVerificationEmail(email, token);
+  return true;
 }
 
 async function register(pool, email, password) {
@@ -246,15 +267,32 @@ async function verifyEmail(pool, token) {
   }
 
   const client = await pool.connect();
-
   try {
     await client.query('BEGIN');
 
-    const result = await client.query(
-      'SELECT id, user_id FROM email_verification_tokens WHERE token_hash = $1 AND expires_at > NOW() FOR UPDATE',
+    // Discover the account without locking the token row. Resend acquires the
+    // account advisory lock before touching token rows, so verification must
+    // take locks in the same order to avoid a row/advisory-lock deadlock.
+    const candidate = await client.query(
+      'SELECT user_id FROM email_verification_tokens WHERE token_hash = $1 AND expires_at > clock_timestamp()',
       [hashToken(token)]
     );
+    const userId = candidate.rows[0] && candidate.rows[0].user_id;
+    if (!userId) {
+      await client.query('ROLLBACK');
+      return { status: 400, error: 'Invalid or expired verification link.' };
+    }
 
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('devmate-email-verification:' || $1::text, 0))",
+      [userId]
+    );
+
+    // Re-read and lock only after obtaining the shared per-account lock.
+    const result = await client.query(
+      'SELECT id, user_id FROM email_verification_tokens WHERE token_hash = $1 AND user_id = $2 AND expires_at > clock_timestamp() FOR UPDATE',
+      [hashToken(token), userId]
+    );
     const row = result.rows[0];
     if (!row) {
       await client.query('ROLLBACK');
@@ -265,12 +303,10 @@ async function verifyEmail(pool, token) {
       'UPDATE users SET email_verified = TRUE WHERE id = $1',
       [row.user_id]
     );
-
     await client.query(
       'DELETE FROM email_verification_tokens WHERE user_id = $1',
       [row.user_id]
     );
-
     await client.query('COMMIT');
     return { status: 200, success: true, message: 'Email verified. You can now login.' };
   } catch (error) {
@@ -297,7 +333,8 @@ async function resendVerification(pool, email) {
 
   if (user && user.verification_required && !user.email_verified) {
     try {
-      await issueVerification(pool, user.id, user.email);
+      // Enforce a transactional per-account cooldown across app instances.
+      await issueVerification(pool, user.id, user.email, { enforceCooldown: true });
     } catch (error) {
       console.error('Verification resend failed:', error.message);
       return { status: 503, error: 'Email could not be sent. Please try again later.' };
