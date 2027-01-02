@@ -9,6 +9,7 @@ const { saveCliToken } = require('../bin/credential-store');
 const token = 'sdv_' + 'a'.repeat(64);
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'devmate-credential-store-'));
 const file = path.join(home, 'credentials.json');
+let winHome;
 
 try {
   assert.throws(() => saveCliToken('not-a-token', file), /Invalid token format/);
@@ -34,7 +35,7 @@ try {
   fs.unlinkSync(collision);
   console.log('PASS: exclusive-create collision does not delete an unowned temporary path');
 
-  const winHome = fs.mkdtempSync(path.join(os.tmpdir(), 'devmate-credential-win-'));
+  winHome = fs.mkdtempSync(path.join(os.tmpdir(), 'devmate-credential-win-'));
   const winFile = path.join(winHome, 'credentials.json');
   fs.writeFileSync(winFile, JSON.stringify({ token: 'previous-token' }));
   const fail = () => ({ status: 1, stderr: 'Access is denied.' });
@@ -58,7 +59,7 @@ try {
     platform: 'win32', identity: 'TEST\\\\user',
     spawnSync: () => { successAclCalls++; return { status: 0, stdout: '' }; }
   });
-  assert.equal(successAclCalls, 4, 'directory and empty-file ACLs must each be hardened and verified');
+  assert.equal(successAclCalls, 5, 'directory ACL grant/removal/verification and empty-file hardening/verification must all complete before writing');
   assert.deepEqual(JSON.parse(fs.readFileSync(successFile, 'utf8')), { token });
   console.log('PASS: simulated Windows ACL hardening completes before credential bytes are written');
 
