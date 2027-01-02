@@ -188,9 +188,10 @@ function send(res, status, data) {
 async function rateLimit(req, res) {
   try {
     const ip = getClientIp(req);
-    const allowed = dbPool
-      ? await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW)
-      : true;
+    if (!dbPool) {
+      throw new Error('Shared API rate limiting requires PostgreSQL.');
+    }
+    const allowed = await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW);
     if (!allowed) {
       send(res, 429, { success: false, error: 'Rate limit exceeded. Please try again later.' });
       return false;
