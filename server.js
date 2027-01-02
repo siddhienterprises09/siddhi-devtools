@@ -52,6 +52,8 @@ const { consumeRateLimit } = require('./security/rate-limit');
 const { getClientIp } = require('./security/client-ip');
 const RATE_LIMIT = 30;
 const RATE_WINDOW = 60 * 1000;
+const localRateCounters = new Map();
+const MAX_LOCAL_RATE_BUCKETS = 1000;
 
 const RULES = [
   {
@@ -188,10 +190,28 @@ function send(res, status, data) {
 async function rateLimit(req, res) {
   try {
     const ip = getClientIp(req);
+    let allowed;
     if (!dbPool) {
-      throw new Error('Shared API rate limiting requires PostgreSQL.');
+      if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
+        throw new Error('Shared API rate limiting requires PostgreSQL.');
+      }
+      // Local development fallback is bounded and expires stale buckets.
+      const now = Date.now();
+      for (const [key, entry] of localRateCounters) {
+        if (now - entry.start >= RATE_WINDOW) localRateCounters.delete(key);
+      }
+      let entry = localRateCounters.get(ip);
+      if (!entry || now - entry.start >= RATE_WINDOW) entry = { start: now, count: 0 };
+      entry.count++;
+      localRateCounters.delete(ip);
+      localRateCounters.set(ip, entry);
+      while (localRateCounters.size > MAX_LOCAL_RATE_BUCKETS) {
+        localRateCounters.delete(localRateCounters.keys().next().value);
+      }
+      allowed = entry.count <= RATE_LIMIT;
+    } else {
+      allowed = await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW);
     }
-    const allowed = await consumeRateLimit(dbPool, 'api:' + ip, RATE_LIMIT, RATE_WINDOW);
     if (!allowed) {
       send(res, 429, { success: false, error: 'Rate limit exceeded. Please try again later.' });
       return false;
