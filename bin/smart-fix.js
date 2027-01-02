@@ -403,7 +403,7 @@ function createSmartFixEngine(options = {}) {
           appliedHash: file.afterHash
         });
 
-        atomicWrite(target, file.after);
+        atomicWrite(target, file.after, originalMode);
         written.push(file.path);
       }
 
