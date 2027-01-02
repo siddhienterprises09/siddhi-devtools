@@ -40,6 +40,7 @@ async function run() {
   assert.equal(pool.state.subscriptionCancelled, true);
   const duplicate = await processProcessedRefundWebhook({ pool, event });
   assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.fullyRefunded, true);
   assert.equal(pool.state.refunds.size, 1);
 
   const partialPool = makePool();
@@ -58,6 +59,10 @@ async function run() {
   assert.equal(cumulative.fullyRefunded, true);
   assert.equal(cumulative.refundedPaise, 49900);
   assert.equal(partialPool.state.paymentStatus, 'refunded');
+  assert.equal(partialPool.state.subscriptionCancelled, true);
+  const duplicatePartial = await processProcessedRefundWebhook({ pool: partialPool, event: secondPartialEvent });
+  assert.equal(duplicatePartial.duplicate, true);
+  assert.equal(duplicatePartial.fullyRefunded, true);
   assert.equal(partialPool.state.subscriptionCancelled, true);
 
   const conflictingEvent = { event: 'refund.processed', payload: { refund: { entity: {
