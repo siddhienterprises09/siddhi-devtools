@@ -52,6 +52,7 @@ async function run() {
   const pool = {
     async query(sql, values = []) {
       loginQueries.push({ sql, values });
+      if (sql.includes('INSERT INTO rate_limit_counters')) return { rows: [{ request_count: 1 }] };
       if (sql.includes('SELECT id, email, password_hash') && sql.includes('FROM users')) {
         return { rows: [{ id: '41', email: 'tester@example.com', password_hash: storedPasswordHash }] };
       }
@@ -94,8 +95,10 @@ async function run() {
   console.log('PASS: Logout deletes the session and clears the cookie');
 
   let failedLookups = 0;
+  let rateCount = 0;
   const failingPool = {
-    async query() {
+    async query(sql) {
+      if (sql.includes('INSERT INTO rate_limit_counters')) return { rows: [{ request_count: ++rateCount }] };
       failedLookups++;
       return { rows: [] };
     }
@@ -109,7 +112,14 @@ async function run() {
   const limited = await auth.login(failingPool, rateReq, rateRes, 'missing@example.com', 'wrong-password');
   assert.equal(limited.status, 429);
   assert.equal(failedLookups, 10);
-  console.log('PASS: Login attempts are limited after ten failed attempts per process window');
+  assert.equal(rateCount, 11);
+  console.log('PASS: Login attempts are limited after ten attempts in the shared database window');
+
+  const unavailable = await auth.login({ async query() { throw new Error('database unavailable'); } },
+    rateReq, rateRes, 'missing@example.com', 'wrong-password');
+  assert.equal(unavailable.status, 503);
+  assert.match(unavailable.error, /temporarily unavailable/i);
+  console.log('PASS: Login fails closed when shared rate-limit storage is unavailable');
 
 
   // Email verification: valid tokens are hashed before lookup, consumed once,
@@ -172,6 +182,7 @@ async function run() {
 
   const unverifiedLoginPool = {
     async query(sql) {
+      if (sql.includes('INSERT INTO rate_limit_counters')) return { rows: [{ request_count: 1 }] };
       if (sql.includes('SELECT id, email, password_hash')) {
         return { rows: [{
           id: '41',
