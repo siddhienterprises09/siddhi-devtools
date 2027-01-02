@@ -997,6 +997,7 @@ const server = http.createServer(async (req, res) => {
     const signature = req.headers['x-razorpay-signature'];
     const { verifyRazorpayWebhookSignature, activateCapturedPaymentFromWebhook } =
       require('./payments/webhook-service');
+    const { processProcessedRefundWebhook } = require('./payments/refund-service');
 
     if (!verifyRazorpayWebhookSignature(rawBody, signature, webhookSecret)) {
       return send(res,400,{success:false,error:'Webhook signature verification failed.'});
@@ -1007,7 +1008,9 @@ const server = http.createServer(async (req, res) => {
     catch { return send(res,400,{success:false,error:'Invalid webhook JSON.'}); }
 
     try {
-      const result = await activateCapturedPaymentFromWebhook({pool:dbPool,event});
+      const result = event?.event === 'refund.processed'
+        ? await processProcessedRefundWebhook({pool:dbPool,event})
+        : await activateCapturedPaymentFromWebhook({pool:dbPool,event});
       return send(res,200,{success:true,...result});
     } catch (error) {
       console.error('Razorpay webhook processing failed:', error && error.message ? error.message : 'Unknown error');
