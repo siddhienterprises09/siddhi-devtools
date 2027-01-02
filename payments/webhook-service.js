@@ -24,6 +24,12 @@ async function activateCapturedPaymentFromWebhook({ pool, event }) {
 
   const payment = event?.payload?.payment?.entity;
   const order = event?.payload?.order?.entity;
+  // If Razorpay supplies both payment and order entities, they must agree.
+  // Never activate a database order using a conflicting secondary order entity.
+  if (payment?.order_id && order?.id && payment.order_id !== order.id) {
+    return { handled: false, reason: 'order_id_mismatch' };
+  }
+
   const orderId = payment?.order_id || order?.id;
   const paymentId = payment?.id;
 
