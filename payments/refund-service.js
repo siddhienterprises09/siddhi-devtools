@@ -46,6 +46,15 @@ async function processProcessedRefundWebhook({ pool, event }) {
       [payment.id, refundId, amount]
     );
     if (inserted.rowCount === 0) {
+      const existing = await client.query(
+        'SELECT payment_id,amount_paise FROM payment_refunds WHERE provider_refund_id=$1',
+        [refundId]
+      );
+      const prior = existing.rows[0];
+      if (!prior || Number(prior.payment_id) !== Number(payment.id) ||
+          Number(prior.amount_paise) !== amount) {
+        throw new Error('Duplicate refund ID was received with conflicting payment details.');
+      }
       await client.query('COMMIT');
       return { handled: true, duplicate: true, reason: 'refund_already_recorded' };
     }
