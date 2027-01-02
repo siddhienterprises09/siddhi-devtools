@@ -6,7 +6,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const isAllowedPackageVersion = require('../action/package-version');
-const { writeOutput, resolveWorkspaceLogFile } = require('../action');
+const { writeOutput, readWorkspaceLogFile } = require('../action');
 
 const root = path.join(__dirname, '..');
 const metadata = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
@@ -18,7 +18,7 @@ assert.match(metadata, /log-file:/);
 assert.match(metadata, /package-version:/);
 assert.doesNotMatch(metadata, /value:\s*\$\{\{\s*steps\./);
 assert.match(action, /Provide exactly one of error-text or log-file/);
-assert.match(action, /log-file must point to a file inside GITHUB_WORKSPACE/);
+assert.match(action, /log-file must point to a file inside GITHUB_WORKSPACE/);\nassert.match(action, /O_NOFOLLOW/);\nassert.match(action, /1 MiB safety limit/);
 assert.match(action, /spawnSync\(process\.execPath/);
 assert.match(action, /timeout: 120000/);
 assert.doesNotMatch(action, /shell:\s*true/);
@@ -49,32 +49,40 @@ try {
   fs.writeFileSync(outside, 'outside workspace');
 
   assert.equal(
-    resolveWorkspaceLogFile(workspace, 'build.log'),
-    fs.realpathSync(validLog),
-    'a regular workspace log should be accepted'
+    readWorkspaceLogFile(workspace, 'build.log'),
+    'safe test log',
+    'a regular workspace log should be read as text'
   );
   assert.throws(
-    () => resolveWorkspaceLogFile(workspace, '../outside.log'),
+    () => readWorkspaceLogFile(workspace, '../outside.log'),
     /inside GITHUB_WORKSPACE/,
     'parent-directory traversal should be rejected'
   );
   assert.throws(
-    () => resolveWorkspaceLogFile(workspace, 'missing.log'),
-    /does not exist/,
+    () => readWorkspaceLogFile(workspace, 'missing.log'),
+    /ENOENT|no such file/i,
     'a missing log should be rejected'
   );
   assert.throws(
-    () => resolveWorkspaceLogFile(workspace, '.'),
-    /regular, non-symlink file/,
+    () => readWorkspaceLogFile(workspace, '.'),
+    /regular file|EISDIR/i,
     'a directory should not be accepted as a log'
+  );
+
+  const oversizedLog = path.join(workspace, 'oversized.log');
+  fs.writeFileSync(oversizedLog, 'x'.repeat(1024 * 1024 + 1));
+  assert.throws(
+    () => readWorkspaceLogFile(workspace, 'oversized.log'),
+    /1 MiB safety limit/,
+    'logs over the fixed size limit should be rejected'
   );
 
   const symlinkPath = path.join(workspace, 'outside-link.log');
   try {
     fs.symlinkSync(outside, symlinkPath, 'file');
     assert.throws(
-      () => resolveWorkspaceLogFile(workspace, 'outside-link.log'),
-      /regular, non-symlink file/,
+      () => readWorkspaceLogFile(workspace, 'outside-link.log'),
+      /ELOOP|symbolic link|too many levels/i,
       'a symlink to an outside file should be rejected'
     );
   } catch (error) {
@@ -84,6 +92,7 @@ try {
 } finally {
   fs.rmSync(workspaceRoot, { recursive: true, force: true });
 }
+
 
 for (const accepted of [
   'latest',
