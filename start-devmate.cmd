@@ -34,7 +34,7 @@ if not defined DEVMATE_ALLOWED_PROJECT_ROOTS (
   echo Local Agent not started: an approved project folder is required.
 ) else (
   rem Start the authenticated Local Agent in a separate window.
-  start "DevMate Local Agent" /D "%~dp0" cmd /k "set DEVMATE_ALLOWED_PROJECT_ROOTS=%DEVMATE_ALLOWED_PROJECT_ROOTS% ^& timeout /t 3 /nobreak >nul ^& node bin\agent.js"
+  start "DevMate Local Agent" /D "%~dp0" cmd /k "timeout /t 3 /nobreak >nul ^& node bin\agent.js"
 )
 set HOST=127.0.0.1
 node server.js
