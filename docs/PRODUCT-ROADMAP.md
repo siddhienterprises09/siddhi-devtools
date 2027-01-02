@@ -11,8 +11,10 @@ This document separates repository work from capabilities that still require ext
 - GitHub Actions CI and CodeQL workflow definitions.
 - Security and contribution policies.
 - Initial VS Code extension source scaffold.
+- Razorpay payment webhook handler with raw-body HMAC-SHA256 signature verification.
+- PostgreSQL-backed webhook route integration tests covering invalid signatures, successful captured payments, duplicate deliveries, malformed signed JSON and unsupported payment events.
 
-These are source-code observations, not a claim that every hosted feature is enabled, production-ready or independently verified.
+These are source-code and CI observations, not a claim that every hosted feature is enabled, production-ready or independently verified.
 
 ## Delivery phases
 
@@ -39,14 +41,24 @@ These are source-code observations, not a claim that every hosted feature is ena
 
 ### 4. Plans and monetization
 
-The repository already contains Free/Pro subscription and payment data structures. Before charging users, define:
-- Feature and usage limits for each plan.
-- Billing lifecycle, cancellation, refunds and failed-payment handling.
-- Provider webhook signature verification and idempotency.
-- Admin support and audit history.
-- Privacy, terms, support and refund information.
+The repository contains Free/Pro subscription and payment flows. The current Pro order service is configured for ₹499 INR for 30 days. Checkout remains deliberately gated: the hosted checkout route requires explicit Razorpay test mode and a test key ID.
 
-Do not advertise a paid plan as available until checkout, entitlement enforcement, webhook handling and customer support have been verified end to end.
+The webhook implementation now:
+- Verifies the HMAC-SHA256 signature against the exact raw request body.
+- Processes only the `payment.captured` event for subscription activation.
+- Matches the pending order/payment against the expected ₹499 INR amount.
+- Activates Pro through a database transaction and handles duplicate webhook delivery idempotently.
+- Has PostgreSQL-backed route integration coverage in GitHub Actions.
+
+**Still required before offering paid subscriptions to customers:**
+- Deploy the merged code to the hosted service.
+- Configure the Razorpay sandbox webhook securely outside the repository.
+- Complete end-to-end sandbox checks for successful, invalid-signature, duplicate and failed payment events.
+- Verify customer-facing subscription status, expiry, cancellation, refund and support handling.
+- Review privacy, terms, support and refund information.
+- Confirm production monitoring and recovery procedures.
+
+Passing repository CI does not prove that the hosted service is deployed or that Razorpay sandbox checkout works end to end. Do not advertise Pro checkout as available or enable live payments until the release gates above are satisfied and explicitly approved.
 
 ### 5. GitHub integration
 
@@ -60,4 +72,5 @@ Start with least-privilege read-only repository access. Add write permissions on
 - Security findings are reviewed and documented.
 - No existing customer data or production configuration is changed by a code-only release.
 - User-facing feature claims match verified behavior.
+- Payment sandbox behavior is verified end to end before paid checkout is offered.
 - Production deployment and package publication happen only as separate, explicitly approved release actions.
