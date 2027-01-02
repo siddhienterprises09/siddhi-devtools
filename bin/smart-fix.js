@@ -367,7 +367,9 @@ function createSmartFixEngine(options = {}) {
           appliedHash: file.afterHash
         });
 
-        atomicWrite(target, file.after);
+        // Keep the original POSIX mode on the replacement file. New files
+        // retain the platform's normal creation mode.
+        atomicWrite(target, file.after, file.beforeMode);
         written.push(file.path);
       }
 
@@ -375,7 +377,9 @@ function createSmartFixEngine(options = {}) {
         const target = resolveSafe(item.root, file.path);
         const actual = fs.readFileSync(target);
 
-        if (hash(actual) !== file.afterHash) {
+        const actualMode = fs.lstatSync(target).mode & 0o7777;
+        if (hash(actual) !== file.afterHash ||
+            (file.beforeMode !== null && actualMode !== file.beforeMode)) {
           throw new Error('Verification failed: ' + file.path);
         }
       }
