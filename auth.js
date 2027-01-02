@@ -8,7 +8,9 @@ const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 7;
 const COOKIE_NAME = 'devmate_session';
 const MAX_LOGIN_ATTEMPTS = 10;
-const loginAttempts = new Map();
+const LOGIN_RATE_WINDOW = 15 * 60 * 1000;
+const { consumeRateLimit } = require('./security/rate-limit');
+const { getClientIp } = require('./security/client-ip');
 
 function smtpConfig() {
   const host = process.env.SMTP_HOST;
@@ -126,21 +128,8 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function checkLoginRate(ip) {
-  const now = Date.now();
-
-  for (const [key, entry] of loginAttempts) {
-    if (now - entry.start > 15 * 60 * 1000) loginAttempts.delete(key);
-  }
-
-  let entry = loginAttempts.get(ip);
-  if (!entry || now - entry.start > 15 * 60 * 1000) {
-    entry = { start: now, count: 0 };
-  }
-
-  entry.count++;
-  loginAttempts.set(ip, entry);
-  return entry.count <= MAX_LOGIN_ATTEMPTS;
+async function checkLoginRate(pool, ip) {
+  return consumeRateLimit(pool, 'login:' + ip, MAX_LOGIN_ATTEMPTS, LOGIN_RATE_WINDOW);
 }
 
 async function issueVerification(pool, userId, email) {
@@ -312,9 +301,15 @@ async function resendVerification(pool, email) {
 }
 
 async function login(pool, req, res, email, password) {
-  const ip = req.socket.remoteAddress || 'unknown';
-
-  if (!checkLoginRate(ip)) {
+  const ip = getClientIp(req);
+  let allowed;
+  try {
+    allowed = await checkLoginRate(pool, ip);
+  } catch (error) {
+    console.error('Login rate-limit service unavailable:', error.message);
+    return { status: 503, error: 'Login service is temporarily unavailable. Please try again.' };
+  }
+  if (!allowed) {
     return { status: 429, error: 'Too many login attempts. Try again later.' };
   }
 
