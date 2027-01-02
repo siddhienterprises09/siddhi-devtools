@@ -48,7 +48,11 @@
     "README.md",
     "LICENSE",
     "render.yaml",
-    "!README.md.before-professional-update.bak",
-    "security/admin-bootstrap.js"
+    "security/admin-bootstrap.js",
+    "bin/path-normalization.js",
+    "database/",
+    "security/",
+    "payments/",
+    "!README.md.before-professional-update.bak"
   ]
 }
