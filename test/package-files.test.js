@@ -8,6 +8,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'
 const required = [
   'bin/siddhi.js',
   'bin/agent.js',
+  'bin/local-agent-limits.js',
   'bin/path-normalization.js',
   'bin/smart-fix.js',
   'bin/ai-patch.js',

@@ -40,6 +40,7 @@ jobs:
           node --check auth.js
           node --check bin/siddhi.js
           node --check bin/agent.js
+          node --check bin/local-agent-limits.js
           node --check bin/ai-patch.js
           node --check bin/project-diagnose.js
           node --check bin/smart-fix.js
