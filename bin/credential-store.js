@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
 function saveCliToken(token, filePath, options = {}) {
@@ -10,25 +11,32 @@ function saveCliToken(token, filePath, options = {}) {
   const fsImpl = options.fs || fs;
   const platform = options.platform || process.platform;
   const run = options.spawnSync || spawnSync;
-  let written = false;
+  const tempPath = filePath + '.tmp-' + crypto.randomBytes(8).toString('hex');
+  let tempCreated = false;
 
   try {
     fsImpl.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-    fsImpl.writeFileSync(filePath, JSON.stringify({ token }) + '\n', { mode: 0o600, flag: 'w' });
-    written = true;
-    if (platform !== 'win32') { fsImpl.chmodSync(filePath, 0o600); return filePath; }
-    const identity = options.identity || ((options.env || process.env).USERDOMAIN + '\\' + (options.env || process.env).USERNAME);
-    if (!identity || identity === 'undefined\\undefined') throw new Error('The current Windows user could not be identified.');
-    const result = run('icacls', [filePath, '/inheritance:r', '/grant:r', identity + ':(F)'], { encoding: 'utf8', windowsHide: true });
-    if (result && result.error) throw new Error('Could not start icacls: ' + result.error.message);
-    if (!result || result.status !== 0) throw new Error('Windows ACL hardening failed: ' + ((result && (result.stderr || result.stdout)) || 'icacls returned a failure status.'));
+    fsImpl.writeFileSync(tempPath, JSON.stringify({ token }) + '\n', { mode: 0o600, flag: 'wx' });
+    tempCreated = true;
+    if (platform !== 'win32') {
+      fsImpl.chmodSync(tempPath, 0o600);
+    } else {
+      const env = options.env || process.env;
+      const identity = options.identity || (env.USERDOMAIN && env.USERNAME ? env.USERDOMAIN + '\\' + env.USERNAME : env.USERNAME);
+      if (!identity) throw new Error('The current Windows user could not be identified.');
+      const result = run('icacls', [tempPath, '/inheritance:r', '/grant:r', identity + ':(F)'], { encoding: 'utf8', windowsHide: true });
+      if (result && result.error) throw new Error('Could not start icacls: ' + result.error.message);
+      if (!result || result.status !== 0) throw new Error('Windows ACL hardening failed: ' + ((result && (result.stderr || result.stdout)) || 'icacls returned a failure status.'));
+    }
+    fsImpl.renameSync(tempPath, filePath);
+    tempCreated = false;
     return filePath;
   } catch (error) {
-    if (written) {
-      try { fsImpl.unlinkSync(filePath); }
-      catch (cleanupError) { throw new Error('Credential permissions could not be secured and automatic cleanup failed. Manually delete ' + filePath + '. Original error: ' + error.message + '. Cleanup error: ' + cleanupError.message); }
+    if (tempCreated) {
+      try { fsImpl.unlinkSync(tempPath); }
+      catch (cleanupError) { throw new Error('Credential permissions could not be secured and temporary-file cleanup failed. Manually delete ' + tempPath + '. Original error: ' + error.message + '. Cleanup error: ' + cleanupError.message); }
     }
-    throw new Error('Could not securely save CLI credentials; the newly written file was removed. ' + error.message);
+    throw new Error('Could not securely save CLI credentials; the previous credential file was left untouched. ' + error.message);
   }
 }
 
