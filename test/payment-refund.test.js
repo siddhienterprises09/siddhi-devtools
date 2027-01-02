@@ -11,7 +11,7 @@ function makePool() {
       return {
         async query(sql, params = []) {
           if (sql.includes('BEGIN') || sql.includes('COMMIT') || sql.includes('ROLLBACK')) return { rowCount: 0, rows: [] };
-          if (sql.includes('FROM payments')) return { rowCount: 1, rows: [{ id: state.paymentId, user_id: 12, amount_paise: state.amount, status: state.paymentStatus }] };
+          if (sql.includes('FROM payments')) { state.lookupPaymentId = params[0]; return { rowCount: 1, rows: [{ id: state.paymentId, user_id: 12, amount_paise: state.amount, status: state.paymentStatus }] }; }
           if (sql.includes('INSERT INTO payment_refunds')) {
             if (state.refunds.has(params[1])) return { rowCount: 0, rows: [] };
             state.refunds.set(params[1], { paymentId: state.paymentId, amount: params[2] });
