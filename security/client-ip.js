@@ -24,16 +24,13 @@ function getClientIp(req, env = process.env) {
 
   const addresses = forwarded.split(',').map(value => value.trim());
   if (addresses.some(value => !value)) return remote;
-  if (addresses.length < hops) return remote;
+  // The configured contract is exactly one client address followed by the
+  // configured number of trusted proxy addresses. Extra values are ambiguous
+  // and may contain a client-controlled prefix, so fail closed.
+  if (addresses.length !== hops + 1) return remote;
+  if (!addresses.every(address => net.isIP(address))) return remote;
 
-  // Walk from the trusted end of the chain. The address exactly 'hops'
-  // positions from the right is the first address not supplied by those
-  // trusted proxies. Ignore any untrusted values farther to the left.
-  const clientIndex = addresses.length - hops;
-  const trustedSuffix = addresses.slice(clientIndex);
-  if (!trustedSuffix.every(address => net.isIP(address))) return remote;
-
-  return addresses[clientIndex].toLowerCase();
+  return addresses[0].toLowerCase();
 }
 
 module.exports = { getClientIp };
